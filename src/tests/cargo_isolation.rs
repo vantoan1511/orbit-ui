@@ -7,8 +7,10 @@ fn test_orbit_ui_manifest_excludes_domain_and_k8s_dependencies() {
         "orbit-ui must depend on gpui-kit"
     );
     assert!(
-        manifest.contains("[lints]") && manifest.contains("workspace = true"),
-        "orbit-ui must inherit workspace lints"
+        manifest.contains("[lints.clippy]")
+            && manifest.contains("unwrap_used = \"deny\"")
+            && manifest.contains("expect_used = \"deny\""),
+        "orbit-ui must enforce clippy unwrap_used and expect_used deny lints"
     );
 
     for forbidden in ["kube", "k8s-openapi", "orbit-core", "tokio", "serde"] {
