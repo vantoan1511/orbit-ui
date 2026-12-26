@@ -8,7 +8,10 @@ pub use color::{
     rgba_u8,
 };
 pub use spacing::{BorderWidthTokens, RadiusTokens, SpacingTokens};
-pub use typography::{TypographyScaleStep, TypographyTokens, apply_text_step, tabular_features};
+pub use typography::{
+    DEFAULT_UI_FONT_FAMILY, TypographyScaleStep, TypographyTokens, apply_text_step,
+    ensure_default_fonts_registered, tabular_features,
+};
 
 use gpui::{App, Global, Styled, WindowAppearance};
 
@@ -102,17 +105,19 @@ impl OrbitTheme {
         cx.try_global::<Self>()
     }
 
-    /// Returns a new theme resolved for `mode` and `window_appearance`.
+    /// Returns a new theme resolved for `mode` and `window_appearance`, preserving typography.
     pub fn with_mode(&self, mode: ThemeMode, window_appearance: WindowAppearance) -> Self {
-        Self::resolve(mode, window_appearance)
+        let mut resolved = Self::resolve(mode, window_appearance);
+        resolved.typography = self.typography.clone();
+        resolved
     }
 
-    /// Returns a theme with the opposite polarity (`Dark` <-> `Light`).
+    /// Returns a theme with the opposite polarity (`Dark` <-> `Light`), preserving typography.
     pub fn toggle_polarity(&self) -> Self {
         if self.is_dark {
-            Self::light()
+            self.with_mode(ThemeMode::Light, WindowAppearance::Light)
         } else {
-            Self::dark()
+            self.with_mode(ThemeMode::Dark, WindowAppearance::Dark)
         }
     }
 

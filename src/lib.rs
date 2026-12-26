@@ -17,15 +17,29 @@ pub use components::tabs::{
 };
 pub use components::tooltip::{Tooltip, tooltip_view};
 pub use theme::{
-    AccentTokens, BorderTokens, BorderWidthTokens, OrbitTheme, RadiusTokens, SemanticShade,
-    SemanticTokens, SpacingTokens, SurfaceTokens, TextTokens, ThemeMode, TypographyScaleStep,
-    TypographyTokens, apply_text_step, rgb_hex, rgba_hex, rgba_u8, tabular_features,
+    AccentTokens, BorderTokens, BorderWidthTokens, DEFAULT_UI_FONT_FAMILY, OrbitTheme,
+    RadiusTokens, SemanticShade, SemanticTokens, SpacingTokens, SurfaceTokens, TextTokens,
+    ThemeMode, TypographyScaleStep, TypographyTokens, apply_text_step,
+    ensure_default_fonts_registered, rgb_hex, rgba_hex, rgba_u8, tabular_features,
 };
 
-/// Registers the default `OrbitTheme` global on `cx` if not already set.
+/// Registers the bundled Inter Variable font (when missing from the runtime) and initializes
+/// the default `OrbitTheme` global on `cx` if not already set.
 pub fn init(cx: &mut gpui::App) {
+    let resolved_ui_family = match ensure_default_fonts_registered(cx.text_system()) {
+        Ok((family, _registered_bundled)) => Some(family),
+        Err(err) => {
+            eprintln!("orbit-ui: failed to register bundled {DEFAULT_UI_FONT_FAMILY} font: {err}");
+            None
+        }
+    };
+
     if !cx.has_global::<OrbitTheme>() {
-        cx.set_global(OrbitTheme::default());
+        let mut theme = OrbitTheme::default();
+        if let Some(family) = resolved_ui_family {
+            theme.typography.ui_family = family;
+        }
+        cx.set_global(theme);
     }
 }
 
