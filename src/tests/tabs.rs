@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::sync::Mutex;
 
-use gpui::{ElementId, SharedString, TestAppContext, WindowOptions};
+use gpui::{Modifiers, SharedString, TestAppContext};
 
 use super::*;
 use crate::theme::OrbitTheme;
@@ -43,8 +43,6 @@ fn test_resolve_tab_style_active_inactive_disabled_across_variants() {
 
 #[gpui::test]
 fn test_tabs_render_underline_and_segmented_with_badges_and_disabled(cx: &mut TestAppContext) {
-    use gpui::test::TestWindowExt as _;
-
     struct TabsHarness {
         active_id: Arc<Mutex<SharedString>>,
     }
@@ -100,34 +98,27 @@ fn test_tabs_render_underline_and_segmented_with_badges_and_disabled(cx: &mut Te
     }
 
     let active_id = Arc::new(Mutex::new(SharedString::from("events")));
-    let opened = cx.update(|cx| {
-        gpui::init(cx);
-        crate::init(cx);
-        let active_id = Arc::clone(&active_id);
-        gpui::open_window(WindowOptions::default(), cx, |_window, cx| {
-            cx.new(|_| TabsHarness { active_id })
-        })
+    cx.update(crate::init);
+    let (_view, cx) = cx.add_window_view(|_window, _cx| TabsHarness {
+        active_id: Arc::clone(&active_id),
     });
-    let Ok((window, _view)) = opened else {
-        panic!("failed to open test window");
+
+    let Some(yaml_bounds) = cx.debug_bounds("orbit-tab-yaml") else {
+        panic!("missing bounds for orbit-tab-yaml");
     };
+    cx.simulate_click(yaml_bounds.center(), Modifiers::default());
+    assert_eq!(
+        active_id.lock().map(|g| g.to_string()).unwrap_or_default(),
+        "yaml"
+    );
 
-    cx.update(|cx| {
-        let _ = window.update(cx, |_, window, cx| {
-            window.render_frame(cx);
-
-            window.click((ElementId::from("underline-tabs"), "yaml"), cx);
-            assert_eq!(
-                active_id.lock().map(|g| g.to_string()).unwrap_or_default(),
-                "yaml"
-            );
-
-            // Clicking disabled tab must not change selection.
-            window.click((ElementId::from("segmented-tabs"), "shell"), cx);
-            assert_eq!(
-                active_id.lock().map(|g| g.to_string()).unwrap_or_default(),
-                "yaml"
-            );
-        });
-    });
+    // Clicking disabled tab must not change selection.
+    let Some(shell_bounds) = cx.debug_bounds("orbit-tab-shell") else {
+        panic!("missing bounds for orbit-tab-shell");
+    };
+    cx.simulate_click(shell_bounds.center(), Modifiers::default());
+    assert_eq!(
+        active_id.lock().map(|g| g.to_string()).unwrap_or_default(),
+        "yaml"
+    );
 }

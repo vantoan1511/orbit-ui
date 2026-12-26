@@ -1,4 +1,4 @@
-use gpui::{TestAppContext, WindowOptions, px};
+use gpui::{TestAppContext, px};
 
 use super::*;
 use crate::theme::OrbitTheme;
@@ -61,8 +61,6 @@ fn test_resolve_badge_style_variants_soft_outline_inline() {
 
 #[gpui::test]
 fn test_badge_and_status_dot_builders_and_render_smoke(cx: &mut TestAppContext) {
-    use gpui::test::TestWindowExt as _;
-
     struct BadgeHarness;
 
     impl gpui::Render for BadgeHarness {
@@ -102,20 +100,7 @@ fn test_badge_and_status_dot_builders_and_render_smoke(cx: &mut TestAppContext) 
         }
     }
 
-    let opened = cx.update(|cx| {
-        gpui::init(cx);
-        crate::init(cx);
-        gpui::open_window(WindowOptions::default(), cx, |_window, cx| {
-            cx.new(|_| BadgeHarness)
-        })
-    });
-    let Ok((window, _view)) = opened else {
-        panic!("failed to open test window");
-    };
-
-    cx.update(|cx| {
-        let _ = window.update(cx, |_, window, cx| {
-            window.render_frame(cx);
-        });
-    });
+    cx.update(crate::init);
+    let (_view, cx) = cx.add_window_view(|_window, _cx| BadgeHarness);
+    let _ = cx.refresh();
 }

@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ElementId, FontWeight, IntoElement, RenderOnce, Rgba, SharedString, TestSupportExt as _,
-    Window, div, prelude::*, px,
+    App, ElementId, FontWeight, IntoElement, RenderOnce, Rgba, SharedString, Window, div,
+    prelude::*, px,
 };
 
 use crate::components::TRANSPARENT_RGBA;
@@ -192,8 +192,10 @@ fn render_tab_item(
         FontWeight::MEDIUM
     };
 
+    let debug_id = item.id.clone();
     let mut tab_el = apply_text_step(div(), theme.typography.size_xs)
         .id((tabs_id.clone(), item.id.clone()))
+        .debug_selector(move || format!("orbit-tab-{debug_id}"))
         .relative()
         .px(theme.spacing.sm)
         .h(match variant {
@@ -258,7 +260,7 @@ fn render_tab_item(
         );
     }
 
-    tab_el.test_support()
+    tab_el
 }
 
 impl RenderOnce for Tabs {

@@ -1,4 +1,4 @@
-use gpui::{TestAppContext, WindowOptions, px};
+use gpui::{TestAppContext, px};
 
 use super::*;
 
@@ -28,8 +28,6 @@ fn test_tooltip_builder_defaults_shortcut_monospace_and_truncated() {
 
 #[gpui::test]
 fn test_tooltip_renders_with_shortcut_and_long_text(cx: &mut TestAppContext) {
-    use gpui::test::TestWindowExt as _;
-
     struct TooltipHarness {
         tip: gpui::Entity<Tooltip>,
         plain: gpui::Entity<Tooltip>,
@@ -50,25 +48,13 @@ fn test_tooltip_renders_with_shortcut_and_long_text(cx: &mut TestAppContext) {
         }
     }
 
-    let opened = cx.update(|cx| {
-        gpui::init(cx);
-        crate::init(cx);
-        gpui::open_window(WindowOptions::default(), cx, |_window, cx| {
-            let tip = cx.new(|_| {
-                Tooltip::truncated("very-long-truncated-resource-name-0123456789")
-                    .shortcut("Ctrl+C")
-            });
-            let plain = cx.new(|_| Tooltip::new("Toggle theme"));
-            cx.new(|_| TooltipHarness { tip, plain })
-        })
-    });
-    let Ok((window, _view)) = opened else {
-        panic!("failed to open test window");
-    };
-
-    cx.update(|cx| {
-        let _ = window.update(cx, |_, window, cx| {
-            window.render_frame(cx);
+    cx.update(crate::init);
+    let (_view, cx) = cx.add_window_view(|_window, cx| {
+        let tip = cx.new(|_| {
+            Tooltip::truncated("very-long-truncated-resource-name-0123456789").shortcut("Ctrl+C")
         });
+        let plain = cx.new(|_| Tooltip::new("Toggle theme"));
+        TooltipHarness { tip, plain }
     });
+    let _ = cx.refresh();
 }

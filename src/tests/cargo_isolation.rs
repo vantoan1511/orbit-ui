@@ -3,8 +3,8 @@ fn test_orbit_ui_manifest_excludes_domain_and_k8s_dependencies() {
     let manifest = include_str!("../../Cargo.toml");
 
     assert!(
-        manifest.contains("gpui-kit"),
-        "orbit-ui must depend on gpui-kit"
+        manifest.contains("gpui-pre"),
+        "orbit-ui must depend on gpui-pre"
     );
     assert!(
         manifest.contains("[lints.clippy]")
@@ -13,10 +13,20 @@ fn test_orbit_ui_manifest_excludes_domain_and_k8s_dependencies() {
         "orbit-ui must enforce clippy unwrap_used and expect_used deny lints"
     );
 
-    for forbidden in ["kube", "k8s-openapi", "orbit-core", "tokio", "serde"] {
+    for forbidden in [
+        "gpui-kit",
+        "gpui-component",
+        "gpui-base",
+        "gpui-kit-assets",
+        "kube",
+        "k8s-openapi",
+        "orbit-core",
+        "tokio",
+        "serde",
+    ] {
         assert!(
             !manifest.contains(forbidden),
-            "orbit-ui must not depend on domain/runtime crate: {forbidden}"
+            "orbit-ui must not depend on unnecessary or domain crate: {forbidden}"
         );
     }
 }

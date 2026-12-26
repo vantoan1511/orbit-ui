@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use gpui::{TestAppContext, WindowOptions};
+use gpui::{Modifiers, TestAppContext};
 
 use super::*;
 use crate::components::tooltip::Tooltip;
@@ -62,8 +62,6 @@ fn test_resolve_button_style_disabled_and_loading_suppress_accent_hover() {
 fn test_button_click_invoked_when_enabled_and_blocked_when_disabled_or_loading(
     cx: &mut TestAppContext,
 ) {
-    use gpui::test::TestWindowExt as _;
-
     struct ButtonHarness {
         enabled_clicks: Arc<AtomicUsize>,
         disabled_clicks: Arc<AtomicUsize>,
@@ -115,9 +113,21 @@ fn test_button_click_invoked_when_enabled_and_blocked_when_disabled_or_loading(
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .child(enabled_btn)
-                .child(disabled_btn)
-                .child(loading_btn)
+                .child(
+                    gpui::div()
+                        .debug_selector(|| "btn-enabled".to_string())
+                        .child(enabled_btn),
+                )
+                .child(
+                    gpui::div()
+                        .debug_selector(|| "btn-disabled".to_string())
+                        .child(disabled_btn),
+                )
+                .child(
+                    gpui::div()
+                        .debug_selector(|| "btn-loading".to_string())
+                        .child(loading_btn),
+                )
                 .child(ghost_btn)
         }
     }
@@ -126,34 +136,21 @@ fn test_button_click_invoked_when_enabled_and_blocked_when_disabled_or_loading(
     let disabled_clicks = Arc::new(AtomicUsize::new(0));
     let loading_clicks = Arc::new(AtomicUsize::new(0));
 
-    let opened = cx.update(|cx| {
-        gpui::init(cx);
-        crate::init(cx);
-        let enabled_clicks = Arc::clone(&enabled_clicks);
-        let disabled_clicks = Arc::clone(&disabled_clicks);
-        let loading_clicks = Arc::clone(&loading_clicks);
-        gpui::open_window(WindowOptions::default(), cx, |_window, cx| {
-            cx.new(|_| ButtonHarness {
-                enabled_clicks,
-                disabled_clicks,
-                loading_clicks,
-            })
-        })
+    cx.update(crate::init);
+    let (_view, cx) = cx.add_window_view(|_window, _cx| ButtonHarness {
+        enabled_clicks: Arc::clone(&enabled_clicks),
+        disabled_clicks: Arc::clone(&disabled_clicks),
+        loading_clicks: Arc::clone(&loading_clicks),
     });
-    let Ok((window, _view)) = opened else {
-        panic!("failed to open test window");
-    };
 
-    cx.update(|cx| {
-        let _ = window.update(cx, |_, window, cx| {
-            window.render_frame(cx);
-            window.click("btn-enabled", cx);
-            window.click("btn-disabled", cx);
-            window.click("btn-loading", cx);
+    for selector in ["btn-enabled", "btn-disabled", "btn-loading"] {
+        let Some(bounds) = cx.debug_bounds(selector) else {
+            panic!("missing bounds for {selector}");
+        };
+        cx.simulate_click(bounds.center(), Modifiers::default());
+    }
 
-            assert_eq!(enabled_clicks.load(Ordering::SeqCst), 1);
-            assert_eq!(disabled_clicks.load(Ordering::SeqCst), 0);
-            assert_eq!(loading_clicks.load(Ordering::SeqCst), 0);
-        });
-    });
+    assert_eq!(enabled_clicks.load(Ordering::SeqCst), 1);
+    assert_eq!(disabled_clicks.load(Ordering::SeqCst), 0);
+    assert_eq!(loading_clicks.load(Ordering::SeqCst), 0);
 }
