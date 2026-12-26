@@ -1,12 +1,9 @@
 use std::rc::Rc;
 
-use gpui::component::{FocusableExt as _, Sizable as _, input::Input as KitInput};
 use gpui::{
-    App, ElementId, Entity, FocusHandle, Focusable as _, FontWeight, IntoElement, Pixels,
-    RenderOnce, Rgba, SharedString, TestSupportExt as _, Window, div, prelude::*, px,
+    App, Context, ElementId, Entity, FocusHandle, Focusable, FontWeight, IntoElement,
+    KeyDownEvent, MouseButton, Pixels, RenderOnce, Rgba, SharedString, Window, div, prelude::*, px,
 };
-
-pub use gpui::component::input::InputState;
 
 use crate::components::render_shortcut_chip;
 use crate::theme::{OrbitTheme, apply_text_step};
@@ -59,6 +56,90 @@ pub const fn resolve_input_style(focused: bool, disabled: bool, theme: &OrbitThe
     }
 }
 
+/// Native GPUI state entity backing a single-line [`Input`] or [`SearchInput`].
+pub struct InputState {
+    focus_handle: FocusHandle,
+    value: SharedString,
+    placeholder: SharedString,
+}
+
+impl InputState {
+    /// Creates an empty input state with its own GPUI [`FocusHandle`].
+    pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self {
+            focus_handle: cx.focus_handle(),
+            value: SharedString::default(),
+            placeholder: SharedString::default(),
+        }
+    }
+
+    /// Sets the placeholder text displayed when the input is empty.
+    pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
+        self.placeholder = placeholder.into();
+        self
+    }
+
+    /// Returns the current text value.
+    pub fn value(&self) -> &SharedString {
+        &self.value
+    }
+
+    /// Returns the configured placeholder text.
+    pub fn placeholder_text(&self) -> &SharedString {
+        &self.placeholder
+    }
+
+    /// Replaces the text value and notifies observers.
+    pub fn set_value(
+        &mut self,
+        value: impl Into<SharedString>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.value = value.into();
+        cx.notify();
+    }
+
+    fn apply_key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        let keystroke = &event.keystroke;
+        if keystroke.modifiers.control || keystroke.modifiers.platform || keystroke.modifiers.alt {
+            return;
+        }
+
+        if keystroke.key == "backspace" {
+            let mut next = self.value.to_string();
+            if next.pop().is_some() {
+                self.value = SharedString::from(next);
+                cx.notify();
+            }
+            return;
+        }
+
+        let inserted = if let Some(ch) = keystroke.key_char.as_deref() {
+            Some(ch)
+        } else if keystroke.key == "space" {
+            Some(" ")
+        } else if keystroke.key.chars().count() == 1 {
+            Some(keystroke.key.as_str())
+        } else {
+            None
+        };
+
+        if let Some(text) = inserted.filter(|s| !s.chars().any(char::is_control)) {
+            let mut next = self.value.to_string();
+            next.push_str(text);
+            self.value = SharedString::from(next);
+            cx.notify();
+        }
+    }
+}
+
+impl Focusable for InputState {
+    fn focus_handle(&self, _cx: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
 /// Creates a GPUI `InputState` entity with an optional placeholder string.
 pub fn create_input_state(
     placeholder: impl Into<SharedString>,
@@ -93,7 +174,7 @@ pub fn input_focus_handle(state: &Entity<InputState>, cx: &App) -> FocusHandle {
     state.read(cx).focus_handle(cx)
 }
 
-/// Orbit-themed single-line text input wrapping `gpui::component::input::Input`.
+/// Orbit-themed single-line text input backed directly by GPUI.
 #[derive(IntoElement)]
 pub struct Input {
     id: ElementId,
@@ -168,6 +249,7 @@ fn render_clear_button(
     let hover_fg = theme.text.primary;
     apply_text_step(div(), theme.typography.size_xs)
         .id((input_id, "clear"))
+        .debug_selector(|| "orbit-input-clear".to_string())
         .font(theme.typography.ui_font(FontWeight::MEDIUM))
         .text_color(theme.text.muted)
         .px(theme.spacing.xs)
@@ -176,6 +258,9 @@ fn render_clear_button(
         .cursor_pointer()
         .flex_shrink_0()
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+        .on_mouse_down(MouseButton::Left, |_event, _window, cx| {
+            cx.stop_propagation();
+        })
         .on_click(move |_event, window, cx| {
             clear_input(&state, window, cx);
             if let Some(handler) = &on_clear {
@@ -183,36 +268,33 @@ fn render_clear_button(
             }
         })
         .child("×")
-        .test_support()
 }
 
 impl RenderOnce for Input {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = OrbitTheme::get(cx).clone();
-        let focused = !self.disabled && input_focus_handle(&self.state, cx).is_focused(window);
+        let focus_handle = input_focus_handle(&self.state, cx);
+        let focused = !self.disabled && focus_handle.is_focused(window);
         let style = resolve_input_style(focused, self.disabled, &theme);
-        let has_value = !self.state.read(cx).value().is_empty();
 
-        let (height, padding_x) = match self.size {
+        let (value, placeholder) = {
+            let state = self.state.read(cx);
+            (state.value.clone(), state.placeholder.clone())
+        };
+        let has_value = !value.is_empty();
+
+        let (height, padding_x, text_step) = match self.size {
             InputSize::Sm => (
                 theme.typography.control_height_sm,
                 theme.typography.control_padding_x_sm,
+                theme.typography.size_xs,
             ),
             InputSize::Md => (
                 theme.typography.control_height_md,
                 theme.typography.control_padding_x_md,
+                theme.typography.size_sm,
             ),
         };
-
-        let mut field = KitInput::new(&self.state)
-            .id((self.id.clone(), "field"))
-            .appearance(false)
-            .bordered(false)
-            .focus_ring(false)
-            .disabled(self.disabled);
-        if self.size == InputSize::Sm {
-            field = field.small();
-        }
 
         let mut frame = div()
             .id(self.id.clone())
@@ -227,6 +309,22 @@ impl RenderOnce for Input {
             .flex_row()
             .items_center()
             .gap(theme.spacing.xs);
+
+        if self.disabled {
+            frame = frame.cursor_default();
+        } else {
+            let click_focus = focus_handle.clone();
+            let key_state = self.state.clone();
+            frame = frame
+                .track_focus(&focus_handle)
+                .cursor_text()
+                .on_mouse_down(MouseButton::Left, move |_event, window, cx| {
+                    click_focus.focus(window, cx);
+                })
+                .on_key_down(move |event, _window, cx| {
+                    key_state.update(cx, |input, cx| input.apply_key_down(event, cx));
+                });
+        }
 
         if let Some(prefix) = self.prefix_text {
             let prefix_color = if self.disabled {
@@ -243,7 +341,42 @@ impl RenderOnce for Input {
             );
         }
 
-        frame = frame.child(div().flex_1().min_w_0().child(field));
+        let display_color = if has_value {
+            style.text_color
+        } else if self.disabled {
+            theme.text.disabled
+        } else {
+            theme.text.muted
+        };
+
+        let mut text_row = apply_text_step(div(), text_step)
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .font(theme.typography.ui_font(FontWeight::NORMAL))
+            .text_color(display_color)
+            .flex()
+            .flex_row()
+            .items_center();
+
+        if has_value {
+            text_row = text_row.child(value);
+        }
+        if focused {
+            text_row = text_row.child(
+                div()
+                    .w(px(1.5))
+                    .h(px(14.0))
+                    .bg(theme.accent.accent)
+                    .flex_shrink_0(),
+            );
+        }
+        if !has_value {
+            text_row = text_row.child(placeholder);
+        }
+
+        frame = frame.child(text_row);
 
         if self.clearable && !self.disabled && has_value {
             frame = frame.child(render_clear_button(

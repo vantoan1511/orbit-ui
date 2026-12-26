@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ClickEvent, ElementId, FontWeight, IntoElement, RenderOnce, Rgba, SharedString,
-    TestSupportExt as _, Window, div, prelude::*, px,
+    App, ClickEvent, ElementId, FontWeight, IntoElement, RenderOnce, Rgba, SharedString, Window,
+    div, prelude::*, px,
 };
 
 use crate::components::TRANSPARENT_RGBA;
@@ -277,7 +277,7 @@ impl RenderOnce for Button {
             ));
         }
 
-        el.test_support()
+        el
     }
 }
 

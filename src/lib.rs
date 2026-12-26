@@ -22,35 +22,15 @@ pub use theme::{
     TypographyTokens, apply_text_step, rgb_hex, rgba_hex, rgba_u8, tabular_features,
 };
 
-fn sync_kit_theme_polarity(theme: &OrbitTheme, cx: &mut gpui::App) {
-    use gpui::component::theme::{Theme as KitTheme, ThemeMode as KitMode};
-
-    let Some(kit) = cx.try_global::<KitTheme>() else {
-        return;
-    };
-
-    let target_mode = if theme.is_dark {
-        KitMode::Dark
-    } else {
-        KitMode::Light
-    };
-    if kit.mode != target_mode {
-        KitTheme::change(target_mode, None, cx);
-    }
-}
-
 /// Registers the default `OrbitTheme` global on `cx` if not already set.
 pub fn init(cx: &mut gpui::App) {
     if !cx.has_global::<OrbitTheme>() {
-        let theme = OrbitTheme::default();
-        sync_kit_theme_polarity(&theme, cx);
-        cx.set_global(theme);
+        cx.set_global(OrbitTheme::default());
     }
 }
 
 /// Replaces the active `OrbitTheme` global on `cx`.
 pub fn set_theme(theme: OrbitTheme, cx: &mut gpui::App) {
-    sync_kit_theme_polarity(&theme, cx);
     cx.set_global(theme);
 }
 

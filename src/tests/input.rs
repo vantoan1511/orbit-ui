@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use gpui::{Entity, TestAppContext, WindowOptions};
+use gpui::{Entity, Modifiers, TestAppContext};
 
 use super::*;
 use crate::theme::OrbitTheme;
@@ -33,8 +33,6 @@ fn test_resolve_input_style_unfocused_focused_and_disabled() {
 
 #[gpui::test]
 fn test_input_typing_focus_and_clear_lifecycle(cx: &mut TestAppContext) {
-    use gpui::test::TestWindowExt as _;
-
     struct InputHarness {
         state: Entity<InputState>,
         clear_count: Arc<AtomicUsize>,
@@ -60,47 +58,46 @@ fn test_input_typing_focus_and_clear_lifecycle(cx: &mut TestAppContext) {
     }
 
     let clear_count = Arc::new(AtomicUsize::new(0));
-    let opened = cx.update(|cx| {
-        gpui::init(cx);
-        crate::init(cx);
-        let clear_count = Arc::clone(&clear_count);
-        gpui::open_window(WindowOptions::default(), cx, |window, cx| {
-            let state = create_input_state("Filter pods...", window, cx);
-            cx.new(|_| InputHarness { state, clear_count })
-        })
+    cx.update(crate::init);
+    let (view, cx) = cx.add_window_view(|window, cx| {
+        let state = create_input_state("Filter pods...", window, cx);
+        InputHarness {
+            state,
+            clear_count: Arc::clone(&clear_count),
+        }
     });
-    let Ok((window, view)) = opened else {
-        panic!("failed to open test window");
+
+    let state = cx.read(|cx| view.read(cx).state.clone());
+    cx.update(|window, cx| {
+        focus_input(&state, window, cx);
+        assert!(input_focus_handle(&state, cx).is_focused(window));
+    });
+
+    cx.simulate_keystrokes("n g i n x");
+    assert_eq!(cx.read(|cx| state.read(cx).value().clone()), "nginx");
+
+    cx.simulate_keystrokes("backspace");
+    assert_eq!(cx.read(|cx| state.read(cx).value().clone()), "ngin");
+
+    cx.update(|window, cx| {
+        clear_input(&state, window, cx);
+    });
+    assert_eq!(cx.read(|cx| state.read(cx).value().clone()), "");
+
+    // Also verify clicking the rendered clear button resets the input and calls on_clear.
+    cx.simulate_keystrokes("c o r e d n s");
+    let _ = cx.refresh();
+    assert_eq!(cx.read(|cx| state.read(cx).value().clone()), "coredns");
+    let Some(clear_bounds) = cx.debug_bounds("orbit-input-clear") else {
+        panic!("missing bounds for orbit-input-clear");
     };
-
-    cx.update(|cx| {
-        let _ = window.update(cx, |_, window, cx| {
-            let state = view.read(cx).state.clone();
-            focus_input(&state, window, cx);
-            window.render_frame(cx);
-            assert!(input_focus_handle(&state, cx).is_focused(window));
-
-            window.input("nginx", cx);
-            assert_eq!(state.read(cx).value().as_ref(), "nginx");
-
-            clear_input(&state, window, cx);
-            assert_eq!(state.read(cx).value().as_ref(), "");
-
-            // Also verify clicking the rendered clear button resets the input and calls on_clear.
-            window.input("coredns", cx);
-            window.render_frame(cx);
-            assert_eq!(state.read(cx).value().as_ref(), "coredns");
-            window.click((gpui::ElementId::from("pods-filter"), "clear"), cx);
-            assert_eq!(state.read(cx).value().as_ref(), "");
-            assert_eq!(clear_count.load(Ordering::SeqCst), 1);
-        });
-    });
+    cx.simulate_click(clear_bounds.center(), Modifiers::default());
+    assert_eq!(cx.read(|cx| state.read(cx).value().clone()), "");
+    assert_eq!(clear_count.load(Ordering::SeqCst), 1);
 }
 
 #[gpui::test]
 fn test_search_input_defaults_clearable_and_renders_with_shortcut(cx: &mut TestAppContext) {
-    use gpui::test::TestWindowExt as _;
-
     struct SearchHarness {
         state: Entity<InputState>,
     }
@@ -118,29 +115,19 @@ fn test_search_input_defaults_clearable_and_renders_with_shortcut(cx: &mut TestA
         }
     }
 
-    let opened = cx.update(|cx| {
-        gpui::init(cx);
-        crate::init(cx);
-        gpui::open_window(WindowOptions::default(), cx, |window, cx| {
-            let state = create_input_state("Search resources...", window, cx);
-            cx.new(|_| SearchHarness { state })
-        })
+    cx.update(crate::init);
+    let (view, cx) = cx.add_window_view(|window, cx| {
+        let state = create_input_state("Search resources...", window, cx);
+        SearchHarness { state }
     });
-    let Ok((window, view)) = opened else {
-        panic!("failed to open test window");
-    };
 
-    cx.update(|cx| {
-        let _ = window.update(cx, |_, window, cx| {
-            // Empty state
-            window.render_frame(cx);
+    let _ = cx.refresh();
 
-            // Non-empty state
-            let state = view.read(cx).state.clone();
-            focus_input(&state, window, cx);
-            window.input("ingress", cx);
-            window.render_frame(cx);
-            assert_eq!(state.read(cx).value().as_ref(), "ingress");
-        });
+    let state = cx.read(|cx| view.read(cx).state.clone());
+    cx.update(|window, cx| {
+        focus_input(&state, window, cx);
     });
+    cx.simulate_keystrokes("i n g r e s s");
+    let _ = cx.refresh();
+    assert_eq!(cx.read(|cx| state.read(cx).value().clone()), "ingress");
 }

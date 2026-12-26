@@ -1,6 +1,6 @@
 # orbit-ui
 
-Standalone GPUI DevTools UI component library and theme token engine built on `gpui-kit`.
+Standalone GPUI DevTools UI component library and theme token engine built directly on `gpui` (`gpui-pre`).
 
 ## Features
 - **Theme Token Engine**: Color palette, spacing scale (4pt/8pt), typography scale.

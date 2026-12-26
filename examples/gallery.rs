@@ -776,8 +776,7 @@ fn main() -> ExitCode {
     let open_failed = Arc::new(AtomicBool::new(false));
     let open_failed_for_run = Arc::clone(&open_failed);
 
-    gpui::application().run(move |cx: &mut App| {
-        gpui::init(cx);
+    gpui_platform::application().run(move |cx: &mut App| {
         orbit_ui::init(cx);
 
         cx.on_window_closed(|cx, _window_id| {
@@ -793,7 +792,7 @@ fn main() -> ExitCode {
             ..Default::default()
         };
 
-        if let Err(err) = gpui::open_window(options, cx, |window, cx| {
+        if let Err(err) = cx.open_window(options, |window, cx| {
             cx.new(|cx| GalleryView::new(window, cx))
         }) {
             eprintln!("Failed to open orbit-ui gallery window: {err}");
