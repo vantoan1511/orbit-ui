@@ -1,6 +1,9 @@
-use gpui::{FontFeatures, FontWeight, px};
+use gpui::{FontFeatures, FontWeight, TestAppContext, TextSystem, px};
 
-use super::{TypographyScaleStep, TypographyTokens, tabular_features};
+use super::{
+    BUNDLED_INTER_VARIABLE_ITALIC, BUNDLED_INTER_VARIABLE_REGULAR, DEFAULT_UI_FONT_FAMILY,
+    TypographyScaleStep, TypographyTokens, ensure_default_fonts_registered, tabular_features,
+};
 
 #[test]
 fn test_typography_scale_and_fallback_stacks() {
@@ -61,12 +64,15 @@ fn test_typography_scale_and_fallback_stacks() {
     assert_eq!(t.control_padding_x_md, px(12.0));
 
     let ui = t.ui_font(FontWeight::MEDIUM);
-    assert_eq!(ui.family.as_ref(), "Inter");
+    assert_eq!(ui.family.as_ref(), DEFAULT_UI_FONT_FAMILY);
     let ui_fallbacks = ui
         .fallbacks
         .as_ref()
         .map(|f| f.fallback_list())
         .unwrap_or_default();
+    assert!(ui_fallbacks.iter().any(|f| f == "Inter var"));
+    assert!(ui_fallbacks.iter().any(|f| f == "Inter Variable"));
+    assert!(ui_fallbacks.iter().any(|f| f == "Inter"));
     assert!(ui_fallbacks.iter().any(|f| f == "Manrope"));
     assert!(ui_fallbacks.iter().any(|f| f == ".SystemUIFont"));
 
@@ -96,4 +102,62 @@ fn test_tabular_numerals_enabled_on_tabular_ui_and_mono_fonts() {
 
     let mono = t.mono_font(FontWeight::NORMAL);
     assert_eq!(mono.features.tag_value_list(), expected.as_slice());
+}
+
+#[test]
+fn test_bundled_inter_variable_ttf_headers_are_valid() {
+    const TRUETYPE_SFNT_VERSION: &[u8] = &[0x00, 0x01, 0x00, 0x00];
+
+    assert!(BUNDLED_INTER_VARIABLE_REGULAR.starts_with(TRUETYPE_SFNT_VERSION));
+    assert!(BUNDLED_INTER_VARIABLE_ITALIC.starts_with(TRUETYPE_SFNT_VERSION));
+}
+
+#[gpui::test]
+async fn test_ensure_default_fonts_registered_succeeds_in_test_context(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let result = ensure_default_fonts_registered(cx.text_system());
+        assert!(
+            matches!(result, Ok((ref family, true)) if family.as_ref() == DEFAULT_UI_FONT_FAMILY),
+            "expected Ok(({DEFAULT_UI_FONT_FAMILY}, true)), got {result:?}"
+        );
+    });
+}
+
+#[test]
+#[cfg(target_os = "windows")]
+fn test_platform_text_system_loads_bundled_inter_variable_idempotently() {
+    let platform = gpui_platform::current_platform(false);
+    let platform_text = platform.text_system();
+    let text_system = TextSystem::new(platform_text.clone());
+
+    let first = ensure_default_fonts_registered(&text_system);
+    let Ok((resolved_family, _)) = first else {
+        panic!("bundled Inter Variable font registration must succeed on platform text system: {first:?}");
+    };
+
+    let tokens = TypographyTokens {
+        ui_family: resolved_family.clone(),
+        ..Default::default()
+    };
+
+    for weight in [
+        FontWeight::NORMAL,
+        FontWeight::MEDIUM,
+        FontWeight::SEMIBOLD,
+        FontWeight::BOLD,
+    ] {
+        let ui_font = tokens.ui_font(weight);
+        let direct_id = platform_text.font_id(&ui_font);
+        assert!(
+            direct_id.is_ok(),
+            "DirectWrite must resolve {resolved_family} at weight {weight:?} after registration: {direct_id:?}"
+        );
+    }
+
+    // Calling a second time must be a no-op because the runtime now has the font.
+    let second = ensure_default_fonts_registered(&text_system);
+    assert!(
+        matches!(second, Ok((ref family, false)) if family == &resolved_family),
+        "expected second registration to be skipped with {resolved_family}, got {second:?}"
+    );
 }
