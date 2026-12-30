@@ -10,13 +10,13 @@ use crate::theme::OrbitTheme;
 fn test_resolve_input_style_unfocused_focused_and_disabled() {
     for theme in [OrbitTheme::dark(), OrbitTheme::light()] {
         let unfocused = resolve_input_style(false, false, &theme);
-        assert_eq!(unfocused.bg, theme.surface.bg_input);
-        assert_eq!(unfocused.border_color, theme.border.input);
+        assert!(unfocused.bg.a > 0.0 && unfocused.bg.a < 1.0);
+        assert_eq!(unfocused.border_color, theme.control_border());
         assert_eq!(unfocused.border_width, theme.border_width.hairline);
         assert_eq!(unfocused.text_color, theme.text.primary);
 
         let focused = resolve_input_style(true, false, &theme);
-        assert_eq!(focused.bg, theme.surface.bg_input);
+        assert_eq!(focused.bg, unfocused.bg);
         assert_eq!(focused.border_color, theme.accent.accent);
         assert_eq!(focused.border_width, theme.border_width.focus);
         assert_eq!(focused.text_color, theme.text.primary);
@@ -24,9 +24,9 @@ fn test_resolve_input_style_unfocused_focused_and_disabled() {
         let disabled_unfocused = resolve_input_style(false, true, &theme);
         let disabled_focused = resolve_input_style(true, true, &theme);
         assert_eq!(disabled_unfocused, disabled_focused);
-        assert_eq!(disabled_unfocused.bg, theme.surface.bg_panel);
+        assert!(disabled_unfocused.bg.a < unfocused.bg.a);
         assert_eq!(disabled_unfocused.text_color, theme.text.disabled);
-        assert_eq!(disabled_unfocused.border_color, theme.border.subtle);
+        assert_eq!(disabled_unfocused.border_color, theme.control_border());
         assert_eq!(disabled_unfocused.border_width, theme.border_width.hairline);
     }
 }

@@ -8,7 +8,7 @@ use gpui::{
 use crate::components::TRANSPARENT_RGBA;
 use crate::components::render_shortcut_chip;
 use crate::components::tooltip::{Tooltip, tooltip_view};
-use crate::theme::{OrbitTheme, apply_text_step, rgba_u8};
+use crate::theme::{OrbitTheme, apply_text_step, rgba_hex, rgba_u8};
 
 /// Click callback invoked when an interactive [`Button`] is activated.
 pub type ButtonClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -44,7 +44,7 @@ pub struct ButtonStyle {
 }
 
 /// Resolves surface, hover, active, foreground, border, and shortcut chip colors for a [`Button`].
-pub const fn resolve_button_style(
+pub fn resolve_button_style(
     variant: ButtonVariant,
     disabled: bool,
     loading: bool,
@@ -54,13 +54,17 @@ pub const fn resolve_button_style(
         let bg = match variant {
             ButtonVariant::Ghost => TRANSPARENT_RGBA,
             ButtonVariant::Primary | ButtonVariant::Secondary | ButtonVariant::Danger => {
-                theme.surface.bg_panel
+                if theme.is_dark {
+                    rgba_hex(0xffffff, 0.06)
+                } else {
+                    rgba_hex(0x0f172a, 0.05)
+                }
             }
         };
         let border = match variant {
             ButtonVariant::Ghost => TRANSPARENT_RGBA,
             ButtonVariant::Primary | ButtonVariant::Secondary | ButtonVariant::Danger => {
-                theme.border.subtle
+                theme.control_border()
             }
         };
         return ButtonStyle {
@@ -69,7 +73,7 @@ pub const fn resolve_button_style(
             active_bg: bg,
             fg: theme.text.disabled,
             border,
-            shortcut_bg: theme.surface.bg_panel,
+            shortcut_bg: bg,
             shortcut_fg: theme.text.disabled,
         };
     }
@@ -80,28 +84,52 @@ pub const fn resolve_button_style(
             hover_bg: theme.accent.hover,
             active_bg: theme.accent.active,
             fg: theme.text.on_accent,
-            border: theme.accent.accent,
-            shortcut_bg: theme.accent.active,
+            border: theme.control_border(),
+            shortcut_bg: rgba_u8(0, 0, 0, 0.18),
             shortcut_fg: theme.text.on_accent,
         },
-        ButtonVariant::Secondary => ButtonStyle {
-            bg: theme.surface.bg_elevated,
-            hover_bg: theme.surface.bg_hover,
-            active_bg: theme.surface.bg_active,
-            fg: theme.text.primary,
-            border: theme.border.default,
-            shortcut_bg: theme.surface.bg_panel,
-            shortcut_fg: theme.text.muted,
-        },
-        ButtonVariant::Ghost => ButtonStyle {
-            bg: TRANSPARENT_RGBA,
-            hover_bg: theme.surface.bg_hover,
-            active_bg: theme.surface.bg_active,
-            fg: theme.text.secondary,
-            border: TRANSPARENT_RGBA,
-            shortcut_bg: theme.surface.bg_elevated,
-            shortcut_fg: theme.text.muted,
-        },
+        ButtonVariant::Secondary => {
+            let (bg, hover_bg, active_bg, shortcut_bg) = if theme.is_dark {
+                (
+                    rgba_hex(0xffffff, 0.11),
+                    rgba_hex(0xffffff, 0.18),
+                    rgba_hex(0xffffff, 0.24),
+                    rgba_hex(0xffffff, 0.08),
+                )
+            } else {
+                (
+                    rgba_hex(0x0f172a, 0.07),
+                    rgba_hex(0x0f172a, 0.12),
+                    rgba_hex(0x0f172a, 0.17),
+                    rgba_hex(0x0f172a, 0.06),
+                )
+            };
+            ButtonStyle {
+                bg,
+                hover_bg,
+                active_bg,
+                fg: theme.text.primary,
+                border: theme.control_border(),
+                shortcut_bg,
+                shortcut_fg: theme.text.secondary,
+            }
+        }
+        ButtonVariant::Ghost => {
+            let (hover_bg, active_bg) = if theme.is_dark {
+                (rgba_hex(0xffffff, 0.10), rgba_hex(0xffffff, 0.16))
+            } else {
+                (rgba_hex(0x0f172a, 0.07), rgba_hex(0x0f172a, 0.12))
+            };
+            ButtonStyle {
+                bg: TRANSPARENT_RGBA,
+                hover_bg,
+                active_bg,
+                fg: theme.text.secondary,
+                border: TRANSPARENT_RGBA,
+                shortcut_bg: hover_bg,
+                shortcut_fg: theme.text.muted,
+            }
+        }
         ButtonVariant::Danger => {
             let solid = theme.semantic.danger.solid;
             ButtonStyle {
@@ -109,7 +137,7 @@ pub const fn resolve_button_style(
                 hover_bg: Rgba { a: 0.88, ..solid },
                 active_bg: Rgba { a: 0.78, ..solid },
                 fg: theme.text.on_accent,
-                border: solid,
+                border: theme.control_border(),
                 shortcut_bg: rgba_u8(0, 0, 0, 0.16),
                 shortcut_fg: theme.text.on_accent,
             }
@@ -221,7 +249,7 @@ impl RenderOnce for Button {
             .id(self.id)
             .h(height)
             .px(padding_x)
-            .rounded(theme.radius.control)
+            .rounded(theme.control_radius())
             .bg(style.bg)
             .border_1()
             .border_color(style.border)

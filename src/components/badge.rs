@@ -3,7 +3,7 @@ use gpui::{
     px,
 };
 
-use crate::theme::{OrbitTheme, SemanticShade, apply_text_step};
+use crate::theme::{GlassBorderStyle, OrbitTheme, SemanticShade, apply_text_step, rgba_hex};
 
 /// Semantic status tone mapped to `OrbitTheme::semantic`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -46,7 +46,7 @@ pub const fn resolve_status_shade(tone: StatusTone, theme: &OrbitTheme) -> Seman
 }
 
 /// Resolves foreground, background, and border colors for a [`Badge`].
-pub const fn resolve_badge_style(
+pub fn resolve_badge_style(
     tone: StatusTone,
     variant: BadgeVariant,
     theme: &OrbitTheme,
@@ -55,14 +55,30 @@ pub const fn resolve_badge_style(
     let text_color = match tone {
         StatusTone::Neutral => match variant {
             BadgeVariant::Inline => theme.text.muted,
-            BadgeVariant::Soft | BadgeVariant::Outline => theme.text.secondary,
+            BadgeVariant::Soft | BadgeVariant::Outline => theme.text.primary,
         },
         StatusTone::Success | StatusTone::Warning | StatusTone::Danger | StatusTone::Info => {
             shade.solid
         }
     };
+    let soft_bg = if tone == StatusTone::Neutral {
+        if theme.is_dark {
+            rgba_hex(0xffffff, 0.11)
+        } else {
+            rgba_hex(0x0f172a, 0.08)
+        }
+    } else {
+        shade.soft
+    };
     let (bg_color, border_color) = match variant {
-        BadgeVariant::Soft => (Some(shade.soft), Some(shade.border)),
+        BadgeVariant::Soft => {
+            let border = if theme.glass_config.border == GlassBorderStyle::Off {
+                None
+            } else {
+                Some(shade.border)
+            };
+            (Some(soft_bg), border)
+        }
         BadgeVariant::Outline => (None, Some(shade.border)),
         BadgeVariant::Inline => (None, None),
     };
@@ -219,7 +235,7 @@ impl RenderOnce for Badge {
             el = el
                 .px(theme.spacing.sm)
                 .py(px(2.0))
-                .rounded(theme.radius.control);
+                .rounded(theme.pill_radius());
         }
 
         if let Some(bg) = style.bg_color {

@@ -4,6 +4,8 @@ pub enum PageId {
     Colors,
     Spacing,
     Typography,
+    Glass,
+    Motion,
     Button,
     Input,
     SearchInput,
@@ -11,6 +13,10 @@ pub enum PageId {
     StatusDot,
     Tabs,
     Tooltip,
+    SegmentedControl,
+    SettingRow,
+    Slider,
+    Switch,
 }
 
 impl PageId {
@@ -19,6 +25,8 @@ impl PageId {
         Self::Colors,
         Self::Spacing,
         Self::Typography,
+        Self::Glass,
+        Self::Motion,
         Self::Button,
         Self::Input,
         Self::SearchInput,
@@ -26,6 +34,10 @@ impl PageId {
         Self::StatusDot,
         Self::Tabs,
         Self::Tooltip,
+        Self::SegmentedControl,
+        Self::SettingRow,
+        Self::Slider,
+        Self::Switch,
     ];
 
     pub const fn slug(self) -> &'static str {
@@ -34,6 +46,8 @@ impl PageId {
             Self::Colors => "colors",
             Self::Spacing => "spacing",
             Self::Typography => "typography",
+            Self::Glass => "glass",
+            Self::Motion => "motion",
             Self::Button => "button",
             Self::Input => "input",
             Self::SearchInput => "search-input",
@@ -41,6 +55,10 @@ impl PageId {
             Self::StatusDot => "status-dot",
             Self::Tabs => "tabs",
             Self::Tooltip => "tooltip",
+            Self::SegmentedControl => "segmented-control",
+            Self::SettingRow => "setting-row",
+            Self::Slider => "slider",
+            Self::Switch => "switch",
         }
     }
 }
@@ -128,7 +146,7 @@ pub const CATALOG: &[CatalogEntry] = &[
         group: CatalogGroup::Overview,
         category_label: "DOCUMENTATION",
         title: "Orbit UI Overview",
-        description: "Standalone GPUI DevTools component library and Noir token engine. Browse foundations and interactive atoms below.",
+        description: "Standalone GPUI frosted-glass component library, configurable optics engine, and interruptible spring physics.",
         keywords: &[
             "overview",
             "home",
@@ -180,6 +198,29 @@ pub const CATALOG: &[CatalogEntry] = &[
             "tnum",
             "tabular",
             "numerals",
+        ],
+        supports_api_tab: true,
+    },
+    CatalogEntry {
+        id: PageId::Glass,
+        group: CatalogGroup::Foundations,
+        category_label: "OPTICS ENGINE",
+        title: "Glass & Surfaces",
+        description: "Configurable frosted glass tiers (Subtle, Floating, Elevated, Pill), outer-only halo shadows, and native wallpaper/acrylic backdrops.",
+        keywords: &[
+            "glass", "frosted", "blur", "wallpaper", "acrylic", "shadow", "tint", "border",
+            "surface", "elevation",
+        ],
+        supports_api_tab: true,
+    },
+    CatalogEntry {
+        id: PageId::Motion,
+        group: CatalogGroup::Foundations,
+        category_label: "PHYSICS",
+        title: "Motion & Springs",
+        description: "240Hz substepped interruptible 1D damped springs preserving momentum mid-flight with configurable character and speed.",
+        keywords: &[
+            "motion", "spring", "physics", "animation", "velocity", "impulse", "clock", "smooth",
         ],
         supports_api_tab: true,
     },
@@ -294,6 +335,50 @@ pub const CATALOG: &[CatalogEntry] = &[
             "truncated",
             "monospace",
             "shortcut",
+        ],
+        supports_api_tab: true,
+    },
+    CatalogEntry {
+        id: PageId::SegmentedControl,
+        group: CatalogGroup::Components,
+        category_label: "NAVIGATION",
+        title: "SegmentedControl",
+        description: "Pill segmented bar supporting compact auto-width items or a fixed-width spring-gliding active capsule.",
+        keywords: &[
+            "segmented", "segment", "pill", "toggle", "selector", "navigation", "spring",
+        ],
+        supports_api_tab: true,
+    },
+    CatalogEntry {
+        id: PageId::SettingRow,
+        group: CatalogGroup::Components,
+        category_label: "LAYOUT",
+        title: "SettingRow",
+        description: "Two-column preferences row pairing title and optional muted subtitle with a right-aligned interactive control.",
+        keywords: &[
+            "setting", "settings", "row", "preferences", "form", "layout", "config",
+        ],
+        supports_api_tab: true,
+    },
+    CatalogEntry {
+        id: PageId::Slider,
+        group: CatalogGroup::Components,
+        category_label: "FORMS",
+        title: "Slider",
+        description: "Interactive horizontal slider supporting circular Knob and filled Capsule variants with click and drag scrubbing.",
+        keywords: &[
+            "slider", "range", "scrub", "drag", "knob", "capsule", "value",
+        ],
+        supports_api_tab: true,
+    },
+    CatalogEntry {
+        id: PageId::Switch,
+        group: CatalogGroup::Components,
+        category_label: "FORMS",
+        title: "Switch",
+        description: "Pill boolean toggle with optional spring-driven travel progress and accent fill.",
+        keywords: &[
+            "switch", "toggle", "boolean", "checkbox", "pill", "on", "off",
         ],
         supports_api_tab: true,
     },
@@ -923,6 +1008,67 @@ const TOC_TOOLTIP_API: &[TocItem] = &[
     },
 ];
 
+const TOC_GLASS_EXAMPLES: &[TocItem] = &[
+    TocItem { id: "preview", label: "Overview Preview", child_index: 1, indent: false },
+    TocItem { id: "usage", label: "Usage", child_index: 2, indent: false },
+    TocItem { id: "tiers", label: "Elevation Tiers", child_index: 3, indent: true },
+    TocItem { id: "lift-tint", label: "Lift & Accent Tint", child_index: 4, indent: true },
+];
+
+const TOC_GLASS_API: &[TocItem] = &[
+    TocItem { id: "glass-builders", label: "GlassSurface Builders", child_index: 1, indent: false },
+    TocItem { id: "glass-config", label: "GlassConfig & Backdrop", child_index: 2, indent: false },
+];
+
+const TOC_MOTION_EXAMPLES: &[TocItem] = &[
+    TocItem { id: "preview", label: "Interactive Spring Lab", child_index: 1, indent: false },
+    TocItem { id: "usage", label: "Usage", child_index: 2, indent: false },
+    TocItem { id: "presets", label: "Spring Presets", child_index: 3, indent: true },
+];
+
+const TOC_MOTION_API: &[TocItem] = &[
+    TocItem { id: "motion-types", label: "SpringValue & Clock", child_index: 1, indent: false },
+];
+
+const TOC_SEGMENTED_EXAMPLES: &[TocItem] = &[
+    TocItem { id: "preview", label: "Overview Preview", child_index: 1, indent: false },
+    TocItem { id: "usage", label: "Usage", child_index: 2, indent: false },
+    TocItem { id: "compact", label: "Auto-Width Compact", child_index: 3, indent: true },
+];
+
+const TOC_SEGMENTED_API: &[TocItem] = &[
+    TocItem { id: "segmented-builders", label: "Props & Builders", child_index: 1, indent: false },
+];
+
+const TOC_SETTING_ROW_EXAMPLES: &[TocItem] = &[
+    TocItem { id: "preview", label: "Overview Preview", child_index: 1, indent: false },
+    TocItem { id: "usage", label: "Usage", child_index: 2, indent: false },
+];
+
+const TOC_SETTING_ROW_API: &[TocItem] = &[
+    TocItem { id: "setting-row-builders", label: "Props & Builders", child_index: 1, indent: false },
+];
+
+const TOC_SLIDER_EXAMPLES: &[TocItem] = &[
+    TocItem { id: "preview", label: "Overview Preview", child_index: 1, indent: false },
+    TocItem { id: "usage", label: "Usage", child_index: 2, indent: false },
+    TocItem { id: "variants", label: "Knob & Capsule", child_index: 3, indent: true },
+];
+
+const TOC_SLIDER_API: &[TocItem] = &[
+    TocItem { id: "slider-builders", label: "Props & Builders", child_index: 1, indent: false },
+];
+
+const TOC_SWITCH_EXAMPLES: &[TocItem] = &[
+    TocItem { id: "preview", label: "Overview Preview", child_index: 1, indent: false },
+    TocItem { id: "usage", label: "Usage", child_index: 2, indent: false },
+    TocItem { id: "states", label: "States", child_index: 3, indent: true },
+];
+
+const TOC_SWITCH_API: &[TocItem] = &[
+    TocItem { id: "switch-builders", label: "Props & Builders", child_index: 1, indent: false },
+];
+
 pub fn page_toc(page: PageId, tab: PageTab) -> &'static [TocItem] {
     match (page, tab) {
         (PageId::Overview, _) => TOC_OVERVIEW,
@@ -932,6 +1078,10 @@ pub fn page_toc(page: PageId, tab: PageTab) -> &'static [TocItem] {
         (PageId::Spacing, PageTab::Api) => TOC_SPACING_API,
         (PageId::Typography, PageTab::Examples) => TOC_TYPOGRAPHY_EXAMPLES,
         (PageId::Typography, PageTab::Api) => TOC_TYPOGRAPHY_API,
+        (PageId::Glass, PageTab::Examples) => TOC_GLASS_EXAMPLES,
+        (PageId::Glass, PageTab::Api) => TOC_GLASS_API,
+        (PageId::Motion, PageTab::Examples) => TOC_MOTION_EXAMPLES,
+        (PageId::Motion, PageTab::Api) => TOC_MOTION_API,
         (PageId::Button, PageTab::Examples) => TOC_BUTTON_EXAMPLES,
         (PageId::Button, PageTab::Api) => TOC_BUTTON_API,
         (PageId::Input, PageTab::Examples) => TOC_INPUT_EXAMPLES,
@@ -946,6 +1096,14 @@ pub fn page_toc(page: PageId, tab: PageTab) -> &'static [TocItem] {
         (PageId::Tabs, PageTab::Api) => TOC_TABS_API,
         (PageId::Tooltip, PageTab::Examples) => TOC_TOOLTIP_EXAMPLES,
         (PageId::Tooltip, PageTab::Api) => TOC_TOOLTIP_API,
+        (PageId::SegmentedControl, PageTab::Examples) => TOC_SEGMENTED_EXAMPLES,
+        (PageId::SegmentedControl, PageTab::Api) => TOC_SEGMENTED_API,
+        (PageId::SettingRow, PageTab::Examples) => TOC_SETTING_ROW_EXAMPLES,
+        (PageId::SettingRow, PageTab::Api) => TOC_SETTING_ROW_API,
+        (PageId::Slider, PageTab::Examples) => TOC_SLIDER_EXAMPLES,
+        (PageId::Slider, PageTab::Api) => TOC_SLIDER_API,
+        (PageId::Switch, PageTab::Examples) => TOC_SWITCH_EXAMPLES,
+        (PageId::Switch, PageTab::Api) => TOC_SWITCH_API,
     }
 }
 
@@ -1999,12 +2157,200 @@ const API_TOOLTIP: &[ApiSection] = &[
     },
 ];
 
+const API_GLASS: &[ApiSection] = &[
+    ApiSection {
+        id: "glass-builders",
+        title: "GlassSurface Builders",
+        rows: &[
+            ApiRow {
+                name: "GlassSurface::with_tier(t)",
+                signature: "fn(GlassTier) -> Self",
+                default_value: "Floating",
+                description: "Creates a translucent glass container at Subtle, Floating, Elevated, or Pill tier.",
+            },
+            ApiRow {
+                name: ".lift(f)",
+                signature: "f32 (0.0..=1.0)",
+                default_value: "0.0",
+                description: "Spring-driven elevation factor brightening specular rims and expanding outer halo.",
+            },
+            ApiRow {
+                name: ".accent_tint(rgba)",
+                signature: "Rgba",
+                default_value: "None",
+                description: "Blends an optional accent or semantic tint into the surface and rim.",
+            },
+        ],
+    },
+    ApiSection {
+        id: "glass-config",
+        title: "GlassConfig & Backdrop",
+        rows: &[
+            ApiRow {
+                name: "GlassConfig::default()",
+                signature: "GlassConfig",
+                default_value: "tint: 0.35, shadows: 0.40, corners: 0.50",
+                description: "Balanced frosted glass configuration shared across all Orbit UI controls.",
+            },
+            ApiRow {
+                name: "GlassConfig::flat()",
+                signature: "GlassConfig",
+                default_value: "tint: 1.0, shadows: 0.0, corners: 0.25",
+                description: "Crisp opaque-friendly preset when paired with GlassBackgroundMode::Solid.",
+            },
+            ApiRow {
+                name: "GlassBackgroundMode::apply_to_window",
+                signature: "fn(self, &mut Window)",
+                default_value: "Live",
+                description: "Safely applies Live Acrylic, Wallpaper, or Solid backdrop on Windows 11.",
+            },
+        ],
+    },
+];
+
+const API_MOTION: &[ApiSection] = &[
+    ApiSection {
+        id: "motion-types",
+        title: "SpringValue & MotionClock",
+        rows: &[
+            ApiRow {
+                name: "SpringValue::new(v, cfg)",
+                signature: "fn(f32, SpringConfig) -> Self",
+                default_value: "SNAPPY",
+                description: "240Hz substepped 1D damped spring preserving momentum when interrupted.",
+            },
+            ApiRow {
+                name: ".set_target(t) / .impulse(dv)",
+                signature: "fn(&mut self, f32)",
+                default_value: "-",
+                description: "Retargets smoothly or injects instantaneous velocity without position jumps.",
+            },
+            ApiRow {
+                name: "MotionClock::tick_with_preference",
+                signature: "fn(&mut self, &mut [&mut SpringValue], MotionPreference, &Window, &App) -> bool",
+                default_value: "System",
+                description: "Steps active springs once per frame and snaps when reduced motion is active.",
+            },
+        ],
+    },
+];
+
+const API_SEGMENTED: &[ApiSection] = &[
+    ApiSection {
+        id: "segmented-builders",
+        title: "Props & Builders",
+        rows: &[
+            ApiRow {
+                name: "SegmentedControl::new(id, sel, opts)",
+                signature: "fn(id, selected_id, IntoIterator<Item = SegmentOption>) -> Self",
+                default_value: "auto-width",
+                description: "Creates a glass pill segmented control.",
+            },
+            ApiRow {
+                name: ".item_width(px) + .indicator_progress(f)",
+                signature: "(Pixels, f32)",
+                default_value: "None",
+                description: "Enables fixed-width segments with a spring-gliding active pill.",
+            },
+            ApiRow {
+                name: ".on_select(cb)",
+                signature: "Fn(&SharedString, &mut Window, &mut App)",
+                default_value: "None",
+                description: "Invoked with the clicked segment option id.",
+            },
+        ],
+    },
+];
+
+const API_SETTING_ROW: &[ApiSection] = &[
+    ApiSection {
+        id: "setting-row-builders",
+        title: "Props & Builders",
+        rows: &[
+            ApiRow {
+                name: "SettingRow::new(title)",
+                signature: "fn(impl Into<SharedString>) -> Self",
+                default_value: "Subtle glass",
+                description: "Creates a two-column frosted preference row.",
+            },
+            ApiRow {
+                name: ".subtitle(text)",
+                signature: "impl Into<SharedString>",
+                default_value: "None",
+                description: "Adds a secondary muted description line beneath the title.",
+            },
+            ApiRow {
+                name: ".control(el)",
+                signature: "impl IntoElement",
+                default_value: "None",
+                description: "Sets the right-aligned interactive control.",
+            },
+        ],
+    },
+];
+
+const API_SLIDER: &[ApiSection] = &[
+    ApiSection {
+        id: "slider-builders",
+        title: "Props & Builders",
+        rows: &[
+            ApiRow {
+                name: "Slider::new(id, value)",
+                signature: "fn(id, f32) -> Self",
+                default_value: "Knob, 180px",
+                description: "Creates a normalized 0.0..=1.0 interactive slider.",
+            },
+            ApiRow {
+                name: ".variant(v)",
+                signature: "SliderVariant (Knob | Capsule)",
+                default_value: "Knob",
+                description: "Selects circular floating knob or filled capsule bar styling.",
+            },
+            ApiRow {
+                name: ".on_change(cb)",
+                signature: "Fn(&f32, &mut Window, &mut App)",
+                default_value: "None",
+                description: "Invoked continuously while clicking or dragging across the track.",
+            },
+        ],
+    },
+];
+
+const API_SWITCH: &[ApiSection] = &[
+    ApiSection {
+        id: "switch-builders",
+        title: "Props & Builders",
+        rows: &[
+            ApiRow {
+                name: "Switch::new(id, checked)",
+                signature: "fn(id, bool) -> Self",
+                default_value: "false",
+                description: "Creates a pill boolean toggle styled with active accent fill.",
+            },
+            ApiRow {
+                name: ".progress(f)",
+                signature: "f32 (0.0..=1.0)",
+                default_value: "checked ? 1.0 : 0.0",
+                description: "Optional spring-driven position for smooth thumb animation.",
+            },
+            ApiRow {
+                name: ".on_toggle(cb)",
+                signature: "Fn(&bool, &mut Window, &mut App)",
+                default_value: "None",
+                description: "Invoked with the toggled boolean value on click.",
+            },
+        ],
+    },
+];
+
 pub fn page_api_sections(page: PageId) -> &'static [ApiSection] {
     match page {
         PageId::Overview => &[],
         PageId::Colors => API_COLORS,
         PageId::Spacing => API_SPACING,
         PageId::Typography => API_TYPOGRAPHY,
+        PageId::Glass => API_GLASS,
+        PageId::Motion => API_MOTION,
         PageId::Button => API_BUTTON,
         PageId::Input => API_INPUT,
         PageId::SearchInput => API_SEARCH_INPUT,
@@ -2012,6 +2358,10 @@ pub fn page_api_sections(page: PageId) -> &'static [ApiSection] {
         PageId::StatusDot => API_STATUS_DOT,
         PageId::Tabs => API_TABS,
         PageId::Tooltip => API_TOOLTIP,
+        PageId::SegmentedControl => API_SEGMENTED,
+        PageId::SettingRow => API_SETTING_ROW,
+        PageId::Slider => API_SLIDER,
+        PageId::Switch => API_SWITCH,
     }
 }
 
@@ -2022,8 +2372,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_catalog_contains_all_eleven_pages_with_unique_ids() {
-        assert_eq!(CATALOG.len(), 11);
+    fn test_catalog_contains_all_pages_with_unique_ids() {
+        assert_eq!(CATALOG.len(), PageId::ALL.len());
         let mut seen = HashSet::new();
         for entry in CATALOG {
             assert!(seen.insert(entry.id), "duplicate PageId: {:?}", entry.id);
@@ -2041,7 +2391,7 @@ mod tests {
         let all = filter_catalog("");
         assert_eq!(all.len(), 3);
         let total: usize = all.iter().map(|(_, entries)| entries.len()).sum();
-        assert_eq!(total, 11);
+        assert_eq!(total, PageId::ALL.len());
 
         let tabs = filter_catalog("TAB");
         assert_eq!(tabs.len(), 2);

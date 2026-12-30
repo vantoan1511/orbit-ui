@@ -178,6 +178,43 @@ pub const fn resolve_accent_tokens(is_dark: bool) -> AccentTokens {
     }
 }
 
+/// Derives a complete [`AccentTokens`] ramp from any `0xRRGGBB` swatch color.
+pub fn resolve_accent_tokens_from_hex(accent_hex: u32, is_dark: bool) -> AccentTokens {
+    let base = rgb_hex(accent_hex);
+    let hover = Rgba {
+        r: (base.r + 0.08).clamp(0.0, 1.0),
+        g: (base.g + 0.08).clamp(0.0, 1.0),
+        b: (base.b + 0.08).clamp(0.0, 1.0),
+        a: 1.0,
+    };
+    let active = Rgba {
+        r: (base.r * 0.86).clamp(0.0, 1.0),
+        g: (base.g * 0.86).clamp(0.0, 1.0),
+        b: (base.b * 0.86).clamp(0.0, 1.0),
+        a: 1.0,
+    };
+
+    AccentTokens {
+        accent: base,
+        hover,
+        active,
+        soft: rgba_hex(accent_hex, if is_dark { 0.18 } else { 0.14 }),
+        selection: rgba_hex(accent_hex, if is_dark { 0.24 } else { 0.18 }),
+    }
+}
+
+/// Returns a high-contrast foreground color (`on_accent`) for text/icons placed on `accent_hex`.
+pub fn resolve_on_accent_color(accent_hex: u32) -> Rgba {
+    let c = rgb_hex(accent_hex);
+    // Perceived relative luminance (Rec. 709).
+    let luma = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    if luma > 0.52 {
+        rgb_hex(0x0b0d0f)
+    } else {
+        rgb_hex(0xffffff)
+    }
+}
+
 /// Resolves the five semantic status palettes for the given polarity.
 pub const fn resolve_semantic_tokens(is_dark: bool) -> SemanticTokens {
     if is_dark {

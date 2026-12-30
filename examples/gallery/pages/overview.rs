@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use gpui::{AnyElement, FontWeight, div, prelude::*, px};
-use orbit_ui::{Badge, BadgeVariant, StatusDot, StatusTone, apply_text_step};
+use orbit_ui::{Badge, BadgeVariant, GlassSurface, GlassTier, StatusDot, StatusTone, apply_text_step, rgba_hex};
 
 use crate::catalog::{CATALOG, CatalogEntry, CatalogGroup, PageId};
 use crate::pages::PageContext;
@@ -49,57 +49,64 @@ fn render_group_section(
         let slug = page_id.slug();
         let debug_id = format!("gallery-overview-card-{slug}");
         let on_select = Rc::clone(&pctx.callbacks.on_select_page);
-        let hover_bg = theme.surface.bg_hover;
-        let hover_border = theme.border.strong;
+        let hover_bg = if theme.is_dark {
+            rgba_hex(0xffffff, 0.07)
+        } else {
+            rgba_hex(0x0f172a, 0.05)
+        };
 
         grid = grid.child(
-            theme
-                .style_card(div())
-                .id(format!("overview-card-{slug}"))
-                .debug_selector(move || debug_id.clone())
+            GlassSurface::with_tier(GlassTier::Floating)
                 .w(px(236.0))
-                .p(theme.spacing.lg)
-                .cursor_pointer()
-                .flex()
-                .flex_col()
-                .gap(theme.spacing.sm)
-                .hover(move |s| s.bg(hover_bg).border_color(hover_border))
-                .on_click(move |_event, window, cx| {
-                    on_select(page_id, window, cx);
-                })
+                .overflow_hidden()
                 .child(
                     div()
+                        .id(format!("overview-card-{slug}"))
+                        .debug_selector(move || debug_id.clone())
                         .w_full()
+                        .p(theme.spacing.lg)
+                        .cursor_pointer()
                         .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
+                        .flex_col()
+                        .gap(theme.spacing.sm)
+                        .hover(move |s| s.bg(hover_bg))
+                        .on_click(move |_event, window, cx| {
+                            on_select(page_id, window, cx);
+                        })
+                        .child(
+                            div()
+                                .w_full()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    apply_text_step(
+                                        div()
+                                            .font(theme.typography.ui_font(FontWeight::SEMIBOLD))
+                                            .text_color(theme.text.primary),
+                                        theme.typography.size_base,
+                                    )
+                                    .child(entry.title),
+                                )
+                                .child(render_mini_accent(page_id, theme)),
+                        )
                         .child(
                             apply_text_step(
                                 div()
-                                    .font(theme.typography.ui_font(FontWeight::SEMIBOLD))
-                                    .text_color(theme.text.primary),
-                                theme.typography.size_base,
+                                    .font(theme.typography.ui_font(FontWeight::NORMAL))
+                                    .text_color(theme.text.secondary),
+                                theme.typography.size_xs,
                             )
-                            .child(entry.title),
+                            .child(entry.description),
                         )
-                        .child(render_mini_accent(page_id, theme)),
-                )
-                .child(
-                    apply_text_step(
-                        div()
-                            .font(theme.typography.ui_font(FontWeight::NORMAL))
-                            .text_color(theme.text.secondary),
-                        theme.typography.size_xs,
-                    )
-                    .child(entry.description),
-                )
-                .child(
-                    div().pt(theme.spacing.xs).child(
-                        Badge::new(entry.category_label)
-                            .tone(StatusTone::Neutral)
-                            .variant(BadgeVariant::Inline),
-                    ),
+                        .child(
+                            div().pt(theme.spacing.xs).child(
+                                Badge::new(entry.category_label)
+                                    .tone(StatusTone::Neutral)
+                                    .variant(BadgeVariant::Inline),
+                            ),
+                        ),
                 ),
         );
     }

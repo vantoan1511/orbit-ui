@@ -6,7 +6,7 @@ use gpui::{
 };
 
 use crate::components::render_shortcut_chip;
-use crate::theme::{OrbitTheme, apply_text_step};
+use crate::theme::{OrbitTheme, apply_text_step, rgba_hex};
 
 /// Callback invoked when an [`Input`] or [`SearchInput`] clear button is triggered.
 pub type InputClearHandler = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -29,11 +29,21 @@ pub struct InputStyle {
 }
 
 /// Resolves background, border color, focus ring width, and text color for an [`Input`].
-pub const fn resolve_input_style(focused: bool, disabled: bool, theme: &OrbitTheme) -> InputStyle {
+pub fn resolve_input_style(focused: bool, disabled: bool, theme: &OrbitTheme) -> InputStyle {
+    let bg = if theme.is_dark {
+        rgba_hex(0xffffff, 0.08)
+    } else {
+        rgba_hex(0xffffff, 0.65)
+    };
+
     if disabled {
         return InputStyle {
-            bg: theme.surface.bg_panel,
-            border_color: theme.border.subtle,
+            bg: if theme.is_dark {
+                rgba_hex(0xffffff, 0.04)
+            } else {
+                rgba_hex(0x0f172a, 0.04)
+            },
+            border_color: theme.control_border(),
             border_width: theme.border_width.hairline,
             text_color: theme.text.disabled,
         };
@@ -41,15 +51,15 @@ pub const fn resolve_input_style(focused: bool, disabled: bool, theme: &OrbitThe
 
     if focused {
         InputStyle {
-            bg: theme.surface.bg_input,
+            bg,
             border_color: theme.accent.accent,
             border_width: theme.border_width.focus,
             text_color: theme.text.primary,
         }
     } else {
         InputStyle {
-            bg: theme.surface.bg_input,
-            border_color: theme.border.input,
+            bg,
+            border_color: theme.control_border(),
             border_width: theme.border_width.hairline,
             text_color: theme.text.primary,
         }
@@ -304,7 +314,7 @@ impl RenderOnce for Input {
             .bg(style.bg)
             .border(style.border_width)
             .border_color(style.border_color)
-            .rounded(theme.radius.control)
+            .rounded(theme.control_radius())
             .flex()
             .flex_row()
             .items_center()
@@ -391,11 +401,16 @@ impl RenderOnce for Input {
             } else {
                 theme.text.muted
             };
+            let shortcut_bg = if theme.is_dark {
+                rgba_hex(0xffffff, 0.10)
+            } else {
+                rgba_hex(0x0f172a, 0.07)
+            };
             frame = frame.child(render_shortcut_chip(
                 shortcut,
                 shortcut_fg,
-                theme.surface.bg_elevated,
-                Some(theme.border.default),
+                shortcut_bg,
+                Some(theme.control_border()),
                 &theme,
             ));
         }

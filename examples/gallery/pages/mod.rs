@@ -1,5 +1,6 @@
 pub mod components;
 pub mod foundations;
+pub mod glass_pages;
 pub mod overview;
 
 use std::collections::HashSet;
@@ -17,6 +18,8 @@ use crate::snippets::{
 
 pub type StateActionHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 pub type TabIdHandler = Rc<dyn Fn(SharedString, &mut Window, &mut App)>;
+pub type FloatValueHandler = Rc<dyn Fn(f32, &mut Window, &mut App)>;
+pub type BoolValueHandler = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
 pub struct DemoStates {
     pub button_click_count: usize,
@@ -31,6 +34,15 @@ pub struct DemoStates {
     pub search_disabled: Entity<InputState>,
     pub tabs_underline: SharedString,
     pub tabs_segmented: SharedString,
+    pub motion_lab_value: f32,
+    pub motion_lab_velocity: f32,
+    pub motion_lab_target: f32,
+    pub segmented_choice: SharedString,
+    pub segmented_spring_value: f32,
+    pub slider_knob: f32,
+    pub slider_capsule: f32,
+    pub switch_enabled: bool,
+    pub switch_spring_value: f32,
 }
 
 impl DemoStates {
@@ -48,6 +60,15 @@ impl DemoStates {
             search_disabled: create_input_state("Search disabled in read-only mode", window, cx),
             tabs_underline: SharedString::from("overview"),
             tabs_segmented: SharedString::from("all"),
+            motion_lab_value: 0.35,
+            motion_lab_velocity: 0.0,
+            motion_lab_target: 0.35,
+            segmented_choice: SharedString::from("wallpaper"),
+            segmented_spring_value: 1.0,
+            slider_knob: 0.35,
+            slider_capsule: 0.60,
+            switch_enabled: true,
+            switch_spring_value: 1.0,
         }
     }
 
@@ -73,6 +94,12 @@ pub struct PageCallbacks {
     pub on_search_cleared: StateActionHandler,
     pub on_underline_tab: TabIdHandler,
     pub on_segmented_tab: TabIdHandler,
+    pub on_motion_target: FloatValueHandler,
+    pub on_motion_impulse: StateActionHandler,
+    pub on_segmented_control: TabIdHandler,
+    pub on_slider_knob: FloatValueHandler,
+    pub on_slider_capsule: FloatValueHandler,
+    pub on_switch_toggle: BoolValueHandler,
 }
 
 pub struct PageContext<'a> {
@@ -146,6 +173,8 @@ pub fn render_page_sections(
         PageId::Colors => foundations::render_colors(pctx),
         PageId::Spacing => foundations::render_spacing(pctx),
         PageId::Typography => foundations::render_typography(pctx),
+        PageId::Glass => glass_pages::render_glass(pctx),
+        PageId::Motion => glass_pages::render_motion(pctx),
         PageId::Button => components::render_button(pctx),
         PageId::Input => components::render_input(pctx, cx),
         PageId::SearchInput => components::render_search_input(pctx, cx),
@@ -153,6 +182,10 @@ pub fn render_page_sections(
         PageId::StatusDot => components::render_status_dot(pctx),
         PageId::Tabs => components::render_tabs(pctx),
         PageId::Tooltip => components::render_tooltip(pctx),
+        PageId::SegmentedControl => glass_pages::render_segmented(pctx),
+        PageId::SettingRow => glass_pages::render_setting_row(pctx),
+        PageId::Slider => glass_pages::render_slider(pctx),
+        PageId::Switch => glass_pages::render_switch(pctx),
     }
 }
 
@@ -173,6 +206,12 @@ mod tests {
             on_search_cleared: Rc::new(|_, _| {}),
             on_underline_tab: Rc::new(|_, _, _| {}),
             on_segmented_tab: Rc::new(|_, _, _| {}),
+            on_motion_target: Rc::new(|_, _, _| {}),
+            on_motion_impulse: Rc::new(|_, _| {}),
+            on_segmented_control: Rc::new(|_, _, _| {}),
+            on_slider_knob: Rc::new(|_, _, _| {}),
+            on_slider_capsule: Rc::new(|_, _, _| {}),
+            on_switch_toggle: Rc::new(|_, _, _| {}),
         }
     }
 

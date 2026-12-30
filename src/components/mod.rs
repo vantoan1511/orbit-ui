@@ -1,6 +1,11 @@
 pub mod badge;
 pub mod button;
+pub mod glass;
 pub mod input;
+pub mod segmented;
+pub mod setting_row;
+pub mod slider;
+pub mod switch;
 pub mod tabs;
 pub mod tooltip;
 
