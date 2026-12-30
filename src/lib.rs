@@ -1,4 +1,5 @@
 pub mod components;
+pub mod motion;
 pub mod theme;
 
 pub use components::badge::{
@@ -8,19 +9,37 @@ pub use components::badge::{
 pub use components::button::{
     Button, ButtonClickHandler, ButtonSize, ButtonStyle, ButtonVariant, resolve_button_style,
 };
+pub use components::glass::GlassSurface;
 pub use components::input::{
     Input, InputClearHandler, InputSize, InputState, InputStyle, SearchInput, clear_input,
     create_input_state, focus_input, input_focus_handle, resolve_input_style,
 };
+pub use components::segmented::{SegmentOption, SegmentSelectHandler, SegmentedControl};
+pub use components::setting_row::SettingRow;
+pub use components::slider::{
+    Slider, SliderChangeHandler, SliderVariant, normalize_slider_position,
+};
+pub use components::switch::{Switch, SwitchToggleHandler};
 pub use components::tabs::{
     TabItem, TabSelectHandler, TabStyle, TabVariant, Tabs, resolve_tab_style,
 };
 pub use components::tooltip::{Tooltip, tooltip_view};
+pub use motion::{
+    MotionClock, MotionConfig, MotionPreference, MotionSpeed, SpringCharacter, SpringConfig,
+    SpringValue, lerp, lerp_rgba,
+};
 pub use theme::{
-    AccentTokens, BorderTokens, BorderWidthTokens, DEFAULT_UI_FONT_FAMILY, OrbitTheme,
-    RadiusTokens, SemanticShade, SemanticTokens, SpacingTokens, SurfaceTokens, TextTokens,
-    ThemeMode, TypographyScaleStep, TypographyTokens, apply_text_step,
-    ensure_default_fonts_registered, rgb_hex, rgba_hex, rgba_u8, tabular_features,
+    AccentTokens, BorderTokens, BorderWidthTokens, DEFAULT_UI_FONT_FAMILY, GlassBackgroundMode,
+    GlassBorderStyle, GlassConfig, GlassOuterShadow, GlassSurfaceStyle, GlassTier, GlassTokens,
+    OrbitTheme, OuterShadowRing, RadiusTokens, SemanticShade, SemanticTokens, SpacingTokens,
+    SurfaceTokens, TextTokens, ThemeMode, TypographyScaleStep, TypographyTokens, WallpaperBackdrop,
+    WallpaperViewportRect, apply_text_step, build_wallpaper_backdrop_from_bytes,
+    compute_outer_shadow_rings, compute_wallpaper_viewport_rect, detect_image_format,
+    ensure_default_fonts_registered, load_system_wallpaper_backdrop,
+    load_wallpaper_backdrop_from_path, paint_outer_glass_shadow, resolve_accent_tokens_from_hex,
+    resolve_glass_surface_style, resolve_glass_tokens, resolve_glass_window_tint,
+    resolve_on_accent_color, rgb_hex, rgba_hex, rgba_u8, system_wallpaper_path, tabular_features,
+    wallpaper_viewport_rect_for_window,
 };
 
 /// Registers the bundled Inter Variable font (when missing from the runtime) and initializes

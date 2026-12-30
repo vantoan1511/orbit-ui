@@ -2,8 +2,8 @@ use std::rc::Rc;
 
 use gpui::{AnyElement, App, FontWeight, SharedString, Window, div, prelude::*, px};
 use orbit_ui::{
-    Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, OrbitTheme, StatusTone, Tooltip,
-    apply_text_step,
+    Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, GlassSurface, GlassTier, OrbitTheme,
+    StatusTone, Tooltip, apply_text_step, rgba_hex,
 };
 
 use crate::catalog::ApiSection;
@@ -62,13 +62,9 @@ pub fn render_code_block(
     let copy_label = if is_copied { "Copied ✓" } else { "Copy" };
     let copy_debug_id = format!("gallery-copy-{snippet_id}");
 
-    div()
+    GlassSurface::with_tier(GlassTier::Subtle)
         .w_full()
         .flex_shrink_0()
-        .bg(theme.surface.bg_panel)
-        .border_1()
-        .border_color(theme.border.default)
-        .rounded(theme.radius.card)
         .px(theme.spacing.md)
         .py(theme.spacing.sm)
         .flex()
@@ -157,8 +153,18 @@ pub fn render_showcase_card(props: ShowcaseCardProps, theme: &OrbitTheme) -> Any
     let copy_debug_id = format!("gallery-copy-{snippet_id}");
     let drawer_debug_id = format!("gallery-code-drawer-{snippet_id}");
 
-    let mut card = theme
-        .style_card(div())
+    let footer_bg = if theme.is_dark {
+        rgba_hex(0xffffff, 0.04)
+    } else {
+        rgba_hex(0x0f172a, 0.04)
+    };
+    let drawer_bg = if theme.is_dark {
+        rgba_hex(0x000000, 0.22)
+    } else {
+        rgba_hex(0x0f172a, 0.05)
+    };
+
+    let mut card = GlassSurface::with_tier(GlassTier::Floating)
         .w_full()
         .flex_shrink_0()
         .overflow_hidden()
@@ -182,8 +188,8 @@ pub fn render_showcase_card(props: ShowcaseCardProps, theme: &OrbitTheme) -> Any
                 .px(theme.spacing.md)
                 .py(theme.spacing.sm)
                 .border_t_1()
-                .border_color(theme.border.subtle)
-                .bg(theme.surface.bg_panel)
+                .border_color(theme.glass.border_rim)
+                .bg(footer_bg)
                 .flex()
                 .flex_row()
                 .items_center()
@@ -236,8 +242,8 @@ pub fn render_showcase_card(props: ShowcaseCardProps, theme: &OrbitTheme) -> Any
                 .px(theme.spacing.md)
                 .py(theme.spacing.md)
                 .border_t_1()
-                .border_color(theme.border.default)
-                .bg(theme.surface.bg_app)
+                .border_color(theme.glass.border_rim)
+                .bg(drawer_bg)
                 .child(render_code_lines(code, theme)),
         );
     }
@@ -279,8 +285,12 @@ pub fn render_usage_section(
 }
 
 pub fn render_api_section(section: &ApiSection, theme: &OrbitTheme) -> AnyElement {
-    let mut table = theme
-        .style_card(div())
+    let header_bg = if theme.is_dark {
+        rgba_hex(0xffffff, 0.05)
+    } else {
+        rgba_hex(0x0f172a, 0.05)
+    };
+    let mut table = GlassSurface::with_tier(GlassTier::Floating)
         .w_full()
         .overflow_hidden()
         .flex()
@@ -290,9 +300,9 @@ pub fn render_api_section(section: &ApiSection, theme: &OrbitTheme) -> AnyElemen
                 .w_full()
                 .px(theme.spacing.md)
                 .py(theme.spacing.sm)
-                .bg(theme.surface.bg_panel)
+                .bg(header_bg)
                 .border_b_1()
-                .border_color(theme.border.default)
+                .border_color(theme.glass.border_rim)
                 .flex()
                 .flex_row()
                 .items_center()

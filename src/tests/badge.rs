@@ -43,7 +43,11 @@ fn test_resolve_badge_style_variants_soft_outline_inline() {
 
             let soft = resolve_badge_style(tone, BadgeVariant::Soft, &theme);
             assert_eq!(soft.dot_color, shade.solid);
-            assert_eq!(soft.bg_color, Some(shade.soft));
+            if tone == StatusTone::Neutral {
+                assert!(soft.bg_color.is_some_and(|c| c.a > 0.0 && c.a < 0.2));
+            } else {
+                assert_eq!(soft.bg_color, Some(shade.soft));
+            }
             assert_eq!(soft.border_color, Some(shade.border));
 
             let outline = resolve_badge_style(tone, BadgeVariant::Outline, &theme);

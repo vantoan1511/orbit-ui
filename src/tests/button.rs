@@ -15,25 +15,25 @@ fn test_resolve_button_style_all_variants_dark_and_light() {
         assert_eq!(primary.hover_bg, theme.accent.hover);
         assert_eq!(primary.active_bg, theme.accent.active);
         assert_eq!(primary.fg, theme.text.on_accent);
-        assert_eq!(primary.border, theme.accent.accent);
+        assert_eq!(primary.border, theme.control_border());
 
         let secondary = resolve_button_style(ButtonVariant::Secondary, false, false, &theme);
-        assert_eq!(secondary.bg, theme.surface.bg_elevated);
-        assert_eq!(secondary.hover_bg, theme.surface.bg_hover);
-        assert_eq!(secondary.active_bg, theme.surface.bg_active);
+        assert!(secondary.bg.a > 0.0 && secondary.bg.a < 0.3);
+        assert!(secondary.hover_bg.a > secondary.bg.a);
+        assert!(secondary.active_bg.a > secondary.hover_bg.a);
         assert_eq!(secondary.fg, theme.text.primary);
-        assert_eq!(secondary.border, theme.border.default);
+        assert_eq!(secondary.border, theme.control_border());
 
         let ghost = resolve_button_style(ButtonVariant::Ghost, false, false, &theme);
         assert_eq!(ghost.bg, rgba_u8(0, 0, 0, 0.0));
-        assert_eq!(ghost.hover_bg, theme.surface.bg_hover);
-        assert_eq!(ghost.active_bg, theme.surface.bg_active);
+        assert!(ghost.hover_bg.a > 0.0);
+        assert!(ghost.active_bg.a > ghost.hover_bg.a);
         assert_eq!(ghost.fg, theme.text.secondary);
 
         let danger = resolve_button_style(ButtonVariant::Danger, false, false, &theme);
         assert_eq!(danger.bg, theme.semantic.danger.solid);
         assert_eq!(danger.fg, theme.text.on_accent);
-        assert_eq!(danger.border, theme.semantic.danger.solid);
+        assert_eq!(danger.border, theme.control_border());
         assert_ne!(danger.hover_bg, danger.bg);
     }
 }

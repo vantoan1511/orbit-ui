@@ -17,18 +17,18 @@ fn test_resolve_tab_style_active_inactive_disabled_across_variants() {
         let underline_inactive = resolve_tab_style(false, false, TabVariant::Underline, &theme);
         assert_eq!(underline_inactive.indicator_color, None);
         assert_eq!(underline_inactive.fg, theme.text.muted);
-        assert_eq!(underline_inactive.hover_bg, theme.surface.bg_hover);
+        assert!(underline_inactive.hover_bg.a > 0.0);
 
         let seg_active = resolve_tab_style(true, false, TabVariant::Segmented, &theme);
-        assert_eq!(seg_active.bg, theme.surface.bg_card);
-        assert_eq!(seg_active.border_color, Some(theme.border.default));
+        assert!(seg_active.bg.a > 0.0 && seg_active.bg.a < 1.0);
+        assert_eq!(seg_active.border_color, Some(theme.control_border()));
         assert_eq!(seg_active.fg, theme.text.primary);
         assert_eq!(seg_active.indicator_color, None);
 
         let seg_inactive = resolve_tab_style(false, false, TabVariant::Segmented, &theme);
         assert_eq!(seg_inactive.border_color, None);
         assert_eq!(seg_inactive.fg, theme.text.muted);
-        assert_eq!(seg_inactive.hover_bg, theme.surface.bg_hover);
+        assert!(seg_inactive.hover_bg.a > 0.0);
 
         for variant in [TabVariant::Underline, TabVariant::Segmented] {
             for is_active in [false, true] {

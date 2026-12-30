@@ -1,11 +1,13 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Entity, FontWeight, ScrollHandle, SharedString, Window, div, prelude::*, px,
+    AnyElement, App, Entity, FontWeight, ScrollHandle, SharedString, Window, WindowControlArea,
+    div, prelude::*, px,
 };
 use orbit_ui::{
-    Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, InputSize, InputState, OrbitTheme,
-    SearchInput, StatusDot, StatusTone, TabItem, TabVariant, Tabs, Tooltip, apply_text_step,
+    Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, GlassBackgroundMode, InputSize,
+    InputState, OrbitTheme, SearchInput, StatusDot, StatusTone, TabItem, TabVariant, Tabs, Tooltip,
+    apply_text_step, rgba_hex,
 };
 
 use crate::catalog::{CatalogEntry, PageId, PageTab, TocItem, filter_catalog};
@@ -15,22 +17,39 @@ pub type TabChangeHandler = Rc<dyn Fn(PageTab, &mut Window, &mut App)>;
 pub type TocJumpHandler = Rc<dyn Fn(&'static str, usize, &mut Window, &mut App)>;
 pub type SimpleActionHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 
-pub fn render_top_bar(theme: &OrbitTheme, on_toggle_theme: SimpleActionHandler) -> AnyElement {
-    let polarity_label = if theme.is_dark {
-        "Noir Dark"
-    } else {
-        "Noir Light"
-    };
+pub fn render_top_bar(
+    theme: &OrbitTheme,
+    background: GlassBackgroundMode,
+    show_appearance: bool,
+    on_toggle_theme: SimpleActionHandler,
+    on_toggle_appearance: SimpleActionHandler,
+) -> AnyElement {
     let toggle_label = if theme.is_dark { "Light" } else { "Dark" };
+    let bg_label = match background {
+        GlassBackgroundMode::Live => "Live",
+        GlassBackgroundMode::Wallpaper => "Wallpaper",
+        GlassBackgroundMode::Solid => "Solid",
+    };
+    let bar_bg = if theme.is_dark {
+        rgba_hex(0xffffff, 0.03)
+    } else {
+        rgba_hex(0xffffff, 0.32)
+    };
+    let control_hover = if theme.is_dark {
+        rgba_hex(0xffffff, 0.10)
+    } else {
+        rgba_hex(0x0f172a, 0.08)
+    };
+    let close_hover = rgba_hex(0xe81123, 0.85);
 
     div()
         .w_full()
-        .h(px(48.0))
+        .h(px(46.0))
         .flex_shrink_0()
-        .px(theme.spacing.lg)
-        .bg(theme.surface.bg_panel)
+        .px(theme.spacing.md)
+        .bg(bar_bg)
         .border_b_1()
-        .border_color(theme.border.default)
+        .border_color(theme.glass.border_rim)
         .flex()
         .flex_row()
         .items_center()
@@ -41,7 +60,8 @@ pub fn render_top_bar(theme: &OrbitTheme, on_toggle_theme: SimpleActionHandler) 
                 .flex_row()
                 .items_center()
                 .gap(theme.spacing.sm)
-                .child(StatusDot::new(StatusTone::Info).size(px(8.0)))
+                .window_control_area(WindowControlArea::Drag)
+                .child(StatusDot::new(StatusTone::Info).size(px(8.0)).pulse_ring(true))
                 .child(
                     apply_text_step(
                         div()
@@ -54,36 +74,110 @@ pub fn render_top_bar(theme: &OrbitTheme, on_toggle_theme: SimpleActionHandler) 
                 .child(
                     Badge::new(concat!("v", env!("CARGO_PKG_VERSION")))
                         .tone(StatusTone::Neutral)
-                        .variant(BadgeVariant::Outline)
+                        .variant(BadgeVariant::Soft)
                         .tabular(true),
+                )
+                .child(
+                    Badge::new(bg_label)
+                        .tone(StatusTone::Info)
+                        .variant(BadgeVariant::Soft),
                 ),
+        )
+        .child(
+            div()
+                .flex_1()
+                .h_full()
+                .window_control_area(WindowControlArea::Drag),
         )
         .child(
             div()
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(theme.spacing.sm)
-                .child(
-                    Badge::new(polarity_label)
-                        .tone(StatusTone::Info)
-                        .variant(BadgeVariant::Soft),
-                )
+                .gap(theme.spacing.xs)
                 .child(
                     div()
                         .debug_selector(|| "gallery-theme-toggle".to_string())
                         .child(
                             Button::new("gallery-theme-toggle-btn", toggle_label)
-                                .variant(ButtonVariant::Secondary)
+                                .variant(ButtonVariant::Ghost)
                                 .size(ButtonSize::Sm)
                                 .shortcut_hint("T")
-                                .tooltip(
-                                    Tooltip::new("Toggle Noir Dark / Light polarity").shortcut("T"),
-                                )
+                                .tooltip(Tooltip::new("Toggle Dark / Light polarity").shortcut("T"))
                                 .on_click(move |_event, window, cx| {
                                     on_toggle_theme(window, cx);
                                 }),
                         ),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "gallery-appearance-toggle".to_string())
+                        .child(
+                            Button::new(
+                                "gallery-appearance-toggle-btn",
+                                if show_appearance {
+                                    "Appearance ✓"
+                                } else {
+                                    "Appearance"
+                                },
+                            )
+                            .variant(if show_appearance {
+                                ButtonVariant::Primary
+                            } else {
+                                ButtonVariant::Secondary
+                            })
+                            .size(ButtonSize::Sm)
+                            .shortcut_hint(",")
+                            .tooltip(Tooltip::new("Configure Glass & Motion").shortcut(","))
+                            .on_click(move |_event, window, cx| {
+                                on_toggle_appearance(window, cx);
+                            }),
+                        ),
+                )
+                .child(
+                    div()
+                        .id("gallery-win-min")
+                        .w(px(28.0))
+                        .h(px(26.0))
+                        .rounded(px(6.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .text_color(theme.text.secondary)
+                        .hover(move |s| s.bg(control_hover))
+                        .on_click(|_ev, window, _cx| window.minimize_window())
+                        .child("—"),
+                )
+                .child(
+                    div()
+                        .id("gallery-win-max")
+                        .w(px(28.0))
+                        .h(px(26.0))
+                        .rounded(px(6.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .text_color(theme.text.secondary)
+                        .hover(move |s| s.bg(control_hover))
+                        .on_click(|_ev, window, _cx| window.zoom_window())
+                        .child("□"),
+                )
+                .child(
+                    div()
+                        .id("gallery-win-close")
+                        .w(px(28.0))
+                        .h(px(26.0))
+                        .rounded(px(6.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .text_color(theme.text.secondary)
+                        .hover(move |s| s.bg(close_hover).text_color(rgba_hex(0xffffff, 1.0)))
+                        .on_click(|_ev, window, _cx| window.remove_window())
+                        .child("×"),
                 ),
         )
         .into_any_element()
@@ -165,7 +259,11 @@ pub fn render_sidebar(
                 let slug = entry.id.slug();
                 let debug_id = format!("gallery-nav-{slug}");
                 let on_select = Rc::clone(&on_select_page);
-                let hover_bg = theme.surface.bg_hover;
+                let hover_bg = if theme.is_dark {
+                    rgba_hex(0xffffff, 0.08)
+                } else {
+                    rgba_hex(0x0f172a, 0.06)
+                };
 
                 let mut item = div()
                     .id(format!("nav-item-{slug}"))
@@ -173,7 +271,7 @@ pub fn render_sidebar(
                     .w_full()
                     .px(theme.spacing.sm)
                     .py(px(6.0))
-                    .rounded(theme.radius.control)
+                    .rounded(theme.control_radius())
                     .border_l_2()
                     .flex()
                     .flex_row()
@@ -219,13 +317,19 @@ pub fn render_sidebar(
         }
     }
 
+    let sidebar_bg = if theme.is_dark {
+        rgba_hex(0xffffff, 0.035)
+    } else {
+        rgba_hex(0xffffff, 0.34)
+    };
+
     div()
         .w(px(236.0))
         .h_full()
         .flex_shrink_0()
-        .bg(theme.surface.bg_sidebar)
+        .bg(sidebar_bg)
         .border_r_1()
-        .border_color(theme.border.default)
+        .border_color(theme.glass.border_rim)
         .flex()
         .flex_col()
         .child(
@@ -233,7 +337,7 @@ pub fn render_sidebar(
                 .w_full()
                 .p(theme.spacing.sm)
                 .border_b_1()
-                .border_color(theme.border.subtle)
+                .border_color(theme.glass.border_rim)
                 .flex_shrink_0()
                 .child(
                     SearchInput::new("gallery-sidebar-search", search_state)
@@ -264,7 +368,11 @@ pub fn render_toc_rail(
         } else {
             theme.spacing.sm
         };
-        let hover_bg = theme.surface.bg_hover;
+        let hover_bg = if theme.is_dark {
+            rgba_hex(0xffffff, 0.07)
+        } else {
+            rgba_hex(0x0f172a, 0.05)
+        };
 
         let mut link = div()
             .id(format!("toc-link-{item_id}"))
@@ -314,8 +422,7 @@ pub fn render_toc_rail(
         .px(theme.spacing.md)
         .py(theme.spacing.xl)
         .border_l_1()
-        .border_color(theme.border.subtle)
-        .bg(theme.surface.bg_app)
+        .border_color(theme.glass.border_rim)
         .flex()
         .flex_col()
         .gap(theme.spacing.sm)

@@ -3,8 +3,9 @@ use gpui::{
     prelude::*, px,
 };
 
+use crate::components::glass::GlassSurface;
 use crate::components::render_shortcut_chip;
-use crate::theme::{OrbitTheme, apply_text_step};
+use crate::theme::{GlassTier, OrbitTheme, apply_text_step, rgba_hex};
 
 const DEFAULT_TOOLTIP_MAX_WIDTH: Pixels = px(360.0);
 const TRUNCATED_TOOLTIP_MAX_WIDTH: Pixels = px(480.0);
@@ -76,12 +77,10 @@ impl Render for Tooltip {
             .min_w_0()
             .child(self.text.clone());
 
-        let mut container = theme
-            .style_overlay(div())
+        let mut container = GlassSurface::with_tier(GlassTier::Elevated)
             .px(theme.spacing.sm)
             .py(theme.spacing.xs)
             .max_w(self.max_width)
-            .shadow_md()
             .flex()
             .flex_row()
             .items_center()
@@ -89,11 +88,16 @@ impl Render for Tooltip {
             .child(body);
 
         if let Some(shortcut) = &self.shortcut {
+            let chip_bg = if theme.is_dark {
+                rgba_hex(0xffffff, 0.10)
+            } else {
+                rgba_hex(0x0f172a, 0.08)
+            };
             let chip = render_shortcut_chip(
                 shortcut.clone(),
                 theme.text.muted,
-                theme.surface.bg_elevated,
-                Some(theme.border.default),
+                chip_bg,
+                Some(theme.control_border()),
                 theme,
             );
             container = container.child(chip);

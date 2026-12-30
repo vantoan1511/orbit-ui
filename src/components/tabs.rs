@@ -8,7 +8,7 @@ use gpui::{
 use crate::components::TRANSPARENT_RGBA;
 use crate::components::badge::{Badge, BadgeVariant, StatusTone};
 use crate::components::tooltip::{Tooltip, tooltip_view};
-use crate::theme::{OrbitTheme, apply_text_step};
+use crate::theme::{GlassBorderStyle, OrbitTheme, apply_text_step, rgba_hex};
 
 /// Callback invoked when an enabled tab is clicked.
 pub type TabSelectHandler = Rc<dyn Fn(&SharedString, &mut Window, &mut App)>;
@@ -73,7 +73,7 @@ pub struct TabStyle {
 }
 
 /// Resolves background, hover, foreground, indicator, and border tokens for a tab item.
-pub const fn resolve_tab_style(
+pub fn resolve_tab_style(
     is_active: bool,
     disabled: bool,
     variant: TabVariant,
@@ -89,31 +89,47 @@ pub const fn resolve_tab_style(
         };
     }
 
+    let hover_bg = if theme.is_dark {
+        rgba_hex(0xffffff, 0.08)
+    } else {
+        rgba_hex(0x0f172a, 0.06)
+    };
+    let seg_active_bg = if theme.is_dark {
+        rgba_hex(0xffffff, 0.16)
+    } else {
+        rgba_hex(0xffffff, 0.88)
+    };
+    let seg_active_border = if theme.glass_config.border == GlassBorderStyle::Off {
+        None
+    } else {
+        Some(theme.control_border())
+    };
+
     match (variant, is_active) {
         (TabVariant::Underline, true) => TabStyle {
             bg: TRANSPARENT_RGBA,
-            hover_bg: theme.surface.bg_hover,
+            hover_bg,
             fg: theme.text.primary,
             indicator_color: Some(theme.accent.accent),
             border_color: None,
         },
         (TabVariant::Underline, false) => TabStyle {
             bg: TRANSPARENT_RGBA,
-            hover_bg: theme.surface.bg_hover,
+            hover_bg,
             fg: theme.text.muted,
             indicator_color: None,
             border_color: None,
         },
         (TabVariant::Segmented, true) => TabStyle {
-            bg: theme.surface.bg_card,
-            hover_bg: theme.surface.bg_card,
+            bg: seg_active_bg,
+            hover_bg: seg_active_bg,
             fg: theme.text.primary,
             indicator_color: None,
-            border_color: Some(theme.border.default),
+            border_color: seg_active_border,
         },
         (TabVariant::Segmented, false) => TabStyle {
             bg: TRANSPARENT_RGBA,
-            hover_bg: theme.surface.bg_hover,
+            hover_bg,
             fg: theme.text.muted,
             indicator_color: None,
             border_color: None,
@@ -212,7 +228,7 @@ fn render_tab_item(
         .flex_shrink_0();
 
     if variant == TabVariant::Segmented {
-        tab_el = tab_el.rounded(theme.radius.control);
+        tab_el = tab_el.rounded(theme.control_radius());
     }
     if let Some(border) = style.border_color {
         tab_el = tab_el.border_1().border_color(border);
@@ -267,6 +283,11 @@ impl RenderOnce for Tabs {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = OrbitTheme::get(cx).clone();
 
+        let track_bg = if theme.is_dark {
+            rgba_hex(0xffffff, 0.07)
+        } else {
+            rgba_hex(0x0f172a, 0.06)
+        };
         let mut container = match self.variant {
             TabVariant::Underline => div()
                 .id(self.id.clone())
@@ -276,7 +297,7 @@ impl RenderOnce for Tabs {
                 .items_center()
                 .gap(theme.spacing.xs)
                 .border_b_1()
-                .border_color(theme.border.default),
+                .border_color(theme.glass.border_rim),
             TabVariant::Segmented => div()
                 .id(self.id.clone())
                 .flex()
@@ -284,10 +305,10 @@ impl RenderOnce for Tabs {
                 .items_center()
                 .gap(px(2.0))
                 .p(px(2.0))
-                .bg(theme.surface.bg_panel)
+                .bg(track_bg)
                 .border_1()
-                .border_color(theme.border.default)
-                .rounded(theme.radius.control),
+                .border_color(theme.control_border())
+                .rounded(theme.control_radius()),
         };
 
         for item in self.items {
