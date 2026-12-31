@@ -494,30 +494,49 @@ pub fn resolve_glass_surface_style(
         GlassTier::Elevated => {
             let base = theme.surface.bg_overlay;
             // Floating overlays (menus, popovers, selects, tooltips, dialogs, sheets, toasts)
-            // render above sibling in-window text without per-element backdrop blur, so they
-            // anchor to a high-opacity frosted `surface.bg_overlay` gradient to prevent text bleed.
+            // sit above sibling in-window text without per-element backdrop blur, so they use
+            // thicker smoked/frosted glass derived from `surface.bg_overlay` — translucent enough
+            // to transmit ambient backdrop glow while keeping foreground text crisp and legible.
+            let min_alpha = if theme.is_dark { 0.70 } else { 0.76 };
             let base_alpha = if base.a < 1.0 {
-                base.a.clamp(0.93, 0.99)
+                base.a.clamp(min_alpha, 0.96)
             } else {
-                lerp(0.93, 1.0, cfg.tint)
+                lerp(min_alpha + 0.02, 1.0, cfg.tint)
             };
-            let sheen_target = if theme.is_dark {
-                rgba_hex(0xeef4ff, 1.0)
+            let glass_spread = 0.035 * (1.0 - cfg.tint);
+            let (fill_top, fill_bottom) = if theme.is_dark {
+                let sheen_target = rgba_hex(0xdce8ff, 1.0);
+                let sheen_weight = 0.15 * (1.0 - 0.5 * cfg.tint);
+                let top = Rgba {
+                    r: lerp(base.r, sheen_target.r, sheen_weight).clamp(0.0, 1.0),
+                    g: lerp(base.g, sheen_target.g, sheen_weight).clamp(0.0, 1.0),
+                    b: lerp(base.b, sheen_target.b, sheen_weight).clamp(0.0, 1.0),
+                    a: (base_alpha - glass_spread).clamp(0.68, 1.0),
+                };
+                let bottom = Rgba {
+                    r: base.r,
+                    g: base.g,
+                    b: base.b,
+                    a: (base_alpha + glass_spread).min(1.0),
+                };
+                (top, bottom)
             } else {
-                rgba_hex(0xffffff, 1.0)
-            };
-            let sheen_weight = if theme.is_dark { 0.055 } else { 0.35 };
-            let fill_top = Rgba {
-                r: lerp(base.r, sheen_target.r, sheen_weight).clamp(0.0, 1.0),
-                g: lerp(base.g, sheen_target.g, sheen_weight).clamp(0.0, 1.0),
-                b: lerp(base.b, sheen_target.b, sheen_weight).clamp(0.0, 1.0),
-                a: base_alpha,
-            };
-            let fill_bottom = Rgba {
-                r: base.r,
-                g: base.g,
-                b: base.b,
-                a: (base_alpha + 0.02).min(1.0),
+                let top_target = rgba_hex(0xffffff, 1.0);
+                let bottom_target = rgba_hex(0xe8f0ff, 1.0);
+                let cool_weight = 0.16 * (1.0 - cfg.tint);
+                let top = Rgba {
+                    r: lerp(base.r, top_target.r, 0.45).clamp(0.0, 1.0),
+                    g: lerp(base.g, top_target.g, 0.45).clamp(0.0, 1.0),
+                    b: lerp(base.b, top_target.b, 0.45).clamp(0.0, 1.0),
+                    a: (base_alpha + glass_spread).min(1.0),
+                };
+                let bottom = Rgba {
+                    r: lerp(base.r, bottom_target.r, cool_weight).clamp(0.0, 1.0),
+                    g: lerp(base.g, bottom_target.g, cool_weight).clamp(0.0, 1.0),
+                    b: lerp(base.b, bottom_target.b, cool_weight).clamp(0.0, 1.0),
+                    a: (base_alpha - glass_spread).clamp(0.74, 1.0),
+                };
+                (top, bottom)
             };
             (
                 fill_top,
@@ -570,9 +589,24 @@ pub fn resolve_glass_surface_style(
 
     let mut inset_shadows = Vec::with_capacity(2);
     if specular_scale > 0.0 {
-        let specular_top: Hsla =
-            scale_alpha(boost_alpha(g.specular_top, 0.12 * lift_clamped), specular_scale).into();
-        let specular_inner: Hsla = scale_alpha(g.specular_inner, specular_scale).into();
+        let elevated_bevel = if tier == GlassTier::Elevated {
+            1.0 - 0.6 * cfg.tint
+        } else {
+            0.0
+        };
+        let specular_top: Hsla = scale_alpha(
+            boost_alpha(
+                g.specular_top,
+                0.12 * lift_clamped + 0.14 * elevated_bevel,
+            ),
+            specular_scale,
+        )
+        .into();
+        let specular_inner: Hsla = scale_alpha(
+            boost_alpha(g.specular_inner, 0.04 * elevated_bevel),
+            specular_scale,
+        )
+        .into();
         inset_shadows.push(
             BoxShadow::new(px(0.0), px(1.0), specular_top)
                 .blur_radius(px(0.5))
