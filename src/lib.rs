@@ -15,6 +15,10 @@ pub use components::button::{
 pub use components::checkbox::{
     Checkbox, CheckboxChangeHandler, CheckboxSize, CheckboxStyle, resolve_checkbox_style,
 };
+pub use components::command::{
+    CommandCancelHandler, CommandConfirmHandler, CommandGroup, CommandIndexPath, CommandItem,
+    CommandItemRenderer, CommandList, CommandState,
+};
 pub use components::copy_button::{
     CopyButton, CopyCallback, CopyValueResolver, resolve_copy_payload,
 };
@@ -22,11 +26,20 @@ pub use components::description_list::{DescriptionItem, DescriptionList};
 pub use components::empty_state::EmptyState;
 pub use components::glass::GlassSurface;
 pub use components::input::{
-    Input, InputClearHandler, InputSize, InputState, InputStyle, SearchInput, clear_input,
-    create_input_state, focus_input, input_focus_handle, resolve_input_style,
+    Input, InputClearHandler, InputEvent, InputSize, InputState, InputStyle, NumberInput,
+    NumberInputEvent, SearchInput, StepAction, TextInputState, clear_input, create_input_state,
+    focus_input, input_focus_handle, resolve_input_style,
+};
+pub use components::menu::{
+    MenuClickHandler, MenuElementBuilder, MenuEntry, MenuItem, PopupMenu,
+};
+pub use components::popover::{
+    DropdownMenu, DropdownMenuBuilder, Popover, PopoverContentBuilder, PopoverOpenChangeHandler,
+    PopoverState, resolve_popover_anchor_position,
 };
 pub use components::progress::{ProgressBar, ProgressRing, ProgressSize, clamp_progress_percent};
 pub use components::segmented::{SegmentOption, SegmentSelectHandler, SegmentedControl};
+pub use components::select::{Select, SelectEvent, SelectState};
 pub use components::setting_row::SettingRow;
 pub use components::slider::{
     Slider, SliderChangeHandler, SliderVariant, normalize_slider_position,
@@ -87,3 +100,7 @@ mod cargo_isolation_tests;
 #[cfg(test)]
 #[path = "tests/primitives.rs"]
 mod primitives_tests;
+
+#[cfg(test)]
+#[path = "tests/phase2_interactive.rs"]
+mod phase2_interactive_tests;
