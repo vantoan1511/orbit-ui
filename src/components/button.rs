@@ -19,6 +19,7 @@ pub enum ButtonVariant {
     Primary,
     #[default]
     Secondary,
+    Outline,
     Ghost,
     Danger,
 }
@@ -26,6 +27,7 @@ pub enum ButtonVariant {
 /// Vertical density and padding sizes for [`Button`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ButtonSize {
+    Xs,
     Sm,
     #[default]
     Md,
@@ -52,7 +54,7 @@ pub fn resolve_button_style(
 ) -> ButtonStyle {
     if disabled || loading {
         let bg = match variant {
-            ButtonVariant::Ghost => TRANSPARENT_RGBA,
+            ButtonVariant::Ghost | ButtonVariant::Outline => TRANSPARENT_RGBA,
             ButtonVariant::Primary | ButtonVariant::Secondary | ButtonVariant::Danger => {
                 if theme.is_dark {
                     rgba_hex(0xffffff, 0.06)
@@ -63,9 +65,10 @@ pub fn resolve_button_style(
         };
         let border = match variant {
             ButtonVariant::Ghost => TRANSPARENT_RGBA,
-            ButtonVariant::Primary | ButtonVariant::Secondary | ButtonVariant::Danger => {
-                theme.control_border()
-            }
+            ButtonVariant::Primary
+            | ButtonVariant::Secondary
+            | ButtonVariant::Outline
+            | ButtonVariant::Danger => theme.control_border(),
         };
         return ButtonStyle {
             bg,
@@ -114,6 +117,30 @@ pub fn resolve_button_style(
                 shortcut_fg: theme.text.secondary,
             }
         }
+        ButtonVariant::Outline => {
+            let (hover_bg, active_bg, border) = if theme.is_dark {
+                (
+                    rgba_hex(0xffffff, 0.10),
+                    rgba_hex(0xffffff, 0.16),
+                    rgba_hex(0xffffff, 0.18),
+                )
+            } else {
+                (
+                    rgba_hex(0x0f172a, 0.06),
+                    rgba_hex(0x0f172a, 0.11),
+                    rgba_hex(0x0f172a, 0.18),
+                )
+            };
+            ButtonStyle {
+                bg: TRANSPARENT_RGBA,
+                hover_bg,
+                active_bg,
+                fg: theme.text.primary,
+                border,
+                shortcut_bg: hover_bg,
+                shortcut_fg: theme.text.secondary,
+            }
+        }
         ButtonVariant::Ghost => {
             let (hover_bg, active_bg) = if theme.is_dark {
                 (rgba_hex(0xffffff, 0.10), rgba_hex(0xffffff, 0.16))
@@ -149,11 +176,15 @@ pub fn resolve_button_style(
 #[derive(IntoElement)]
 pub struct Button {
     id: ElementId,
-    label: SharedString,
+    label: Option<SharedString>,
+    leading: Option<gpui::AnyElement>,
+    trailing: Option<gpui::AnyElement>,
     variant: ButtonVariant,
     size: ButtonSize,
+    selected: bool,
     disabled: bool,
     loading: bool,
+    full_width: bool,
     shortcut_hint: Option<SharedString>,
     tooltip: Option<Tooltip>,
     on_click: Option<ButtonClickHandler>,
@@ -164,26 +195,73 @@ impl Button {
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
         Self {
             id: id.into(),
-            label: label.into(),
+            label: Some(label.into()),
+            leading: None,
+            trailing: None,
             variant: ButtonVariant::Secondary,
             size: ButtonSize::Md,
+            selected: false,
             disabled: false,
             loading: false,
+            full_width: false,
             shortcut_hint: None,
             tooltip: None,
             on_click: None,
         }
     }
 
-    /// Sets the visual hierarchy variant (`Primary`, `Secondary`, `Ghost`, or `Danger`).
+    /// Creates an icon-only square button with `id` and an icon element.
+    pub fn icon(id: impl Into<ElementId>, icon: impl IntoElement) -> Self {
+        Self {
+            id: id.into(),
+            label: None,
+            leading: Some(icon.into_any_element()),
+            trailing: None,
+            variant: ButtonVariant::Ghost,
+            size: ButtonSize::Sm,
+            selected: false,
+            disabled: false,
+            loading: false,
+            full_width: false,
+            shortcut_hint: None,
+            tooltip: None,
+            on_click: None,
+        }
+    }
+
+    /// Sets a leading icon or inline element rendered before the label.
+    pub fn leading(mut self, element: impl IntoElement) -> Self {
+        self.leading = Some(element.into_any_element());
+        self
+    }
+
+    /// Sets a trailing icon or inline element rendered after the label.
+    pub fn trailing(mut self, element: impl IntoElement) -> Self {
+        self.trailing = Some(element.into_any_element());
+        self
+    }
+
+    /// Sets the visual hierarchy variant (`Primary`, `Secondary`, `Outline`, `Ghost`, or `Danger`).
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
         self.variant = variant;
         self
     }
 
-    /// Sets the button height and horizontal padding (`Sm` or `Md`).
+    /// Sets the button height and horizontal padding (`Xs`, `Sm`, or `Md`).
     pub fn size(mut self, size: ButtonSize) -> Self {
         self.size = size;
+        self
+    }
+
+    /// Highlights the button in its active/selected accent state (useful for filter or toggle triggers).
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
+    /// Stretches the button to fill its container width.
+    pub fn full_width(mut self, full_width: bool) -> Self {
+        self.full_width = full_width;
         self
     }
 
@@ -229,10 +307,17 @@ impl Button {
 impl RenderOnce for Button {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = OrbitTheme::get(cx);
-        let style = resolve_button_style(self.variant, self.disabled, self.loading, theme);
+        let mut style = resolve_button_style(self.variant, self.disabled, self.loading, theme);
         let interactive = self.is_interactive();
 
+        if self.selected && interactive {
+            style.bg = theme.accent.soft;
+            style.fg = theme.accent.accent;
+            style.border = theme.accent.accent;
+        }
+
         let (height, padding_x, text_step) = match self.size {
+            ButtonSize::Xs => (px(24.0), theme.spacing.xs, theme.typography.size_2xs),
             ButtonSize::Sm => (
                 theme.typography.control_height_sm,
                 theme.typography.control_padding_x_sm,
@@ -245,10 +330,12 @@ impl RenderOnce for Button {
             ),
         };
 
+        let icon_only =
+            self.label.is_none() && self.trailing.is_none() && self.shortcut_hint.is_none();
+
         let mut el = apply_text_step(div(), text_step)
             .id(self.id)
             .h(height)
-            .px(padding_x)
             .rounded(theme.control_radius())
             .bg(style.bg)
             .border_1()
@@ -259,7 +346,16 @@ impl RenderOnce for Button {
             .flex_row()
             .items_center()
             .justify_center()
-            .gap(theme.spacing.xs);
+            .gap(theme.spacing.xs)
+            .flex_shrink_0();
+
+        if self.full_width {
+            el = el.w_full().px(padding_x);
+        } else if icon_only {
+            el = el.w(height);
+        } else {
+            el = el.px(padding_x);
+        }
 
         if interactive {
             let hover_bg = style.hover_bg;
@@ -293,7 +389,17 @@ impl RenderOnce for Button {
             );
         }
 
-        el = el.child(self.label);
+        if let Some(leading) = self.leading {
+            el = el.child(leading);
+        }
+
+        if let Some(label) = self.label {
+            el = el.child(label);
+        }
+
+        if let Some(trailing) = self.trailing {
+            el = el.child(trailing);
+        }
 
         if let Some(shortcut) = self.shortcut_hint {
             el = el.child(render_shortcut_chip(

@@ -25,6 +25,14 @@ pub enum BadgeVariant {
     Inline,
 }
 
+/// Density sizes for [`Badge`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum BadgeSize {
+    Xs,
+    #[default]
+    Sm,
+}
+
 /// Resolved token colors for rendering a [`Badge`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BadgeStyle {
@@ -165,6 +173,7 @@ pub struct Badge {
     label: SharedString,
     tone: StatusTone,
     variant: BadgeVariant,
+    size: BadgeSize,
     with_dot: bool,
     tabular: bool,
 }
@@ -176,6 +185,7 @@ impl Badge {
             label: label.into(),
             tone: StatusTone::Neutral,
             variant: BadgeVariant::Soft,
+            size: BadgeSize::Sm,
             with_dot: false,
             tabular: false,
         }
@@ -190,6 +200,12 @@ impl Badge {
     /// Sets the presentation variant (`Soft`, `Outline`, or `Inline`).
     pub fn variant(mut self, variant: BadgeVariant) -> Self {
         self.variant = variant;
+        self
+    }
+
+    /// Sets the vertical density (`Xs` or `Sm`).
+    pub fn size(mut self, size: BadgeSize) -> Self {
+        self.size = size;
         self
     }
 
@@ -223,19 +239,22 @@ impl RenderOnce for Badge {
             })
         };
 
-        let mut el = apply_text_step(div(), theme.typography.size_xs)
+        let (text_step, pad_x, pad_y) = match self.size {
+            BadgeSize::Xs => (theme.typography.size_2xs, px(6.0), px(1.0)),
+            BadgeSize::Sm => (theme.typography.size_xs, theme.spacing.sm, px(2.0)),
+        };
+
+        let mut el = apply_text_step(div(), text_step)
             .font(font)
             .text_color(style.text_color)
             .flex()
             .flex_row()
             .items_center()
-            .gap(theme.spacing.xs);
+            .gap(theme.spacing.xs)
+            .flex_shrink_0();
 
         if self.variant != BadgeVariant::Inline {
-            el = el
-                .px(theme.spacing.sm)
-                .py(px(2.0))
-                .rounded(theme.pill_radius());
+            el = el.px(pad_x).py(pad_y).rounded(theme.pill_radius());
         }
 
         if let Some(bg) = style.bg_color {

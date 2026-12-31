@@ -2,6 +2,7 @@ pub mod components;
 pub mod foundations;
 pub mod glass_pages;
 pub mod overview;
+pub mod primitives_pages;
 
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -43,6 +44,7 @@ pub struct DemoStates {
     pub slider_capsule: f32,
     pub switch_enabled: bool,
     pub switch_spring_value: f32,
+    pub checkbox_checked: bool,
 }
 
 impl DemoStates {
@@ -69,6 +71,7 @@ impl DemoStates {
             slider_capsule: 0.60,
             switch_enabled: true,
             switch_spring_value: 1.0,
+            checkbox_checked: true,
         }
     }
 
@@ -100,6 +103,7 @@ pub struct PageCallbacks {
     pub on_slider_knob: FloatValueHandler,
     pub on_slider_capsule: FloatValueHandler,
     pub on_switch_toggle: BoolValueHandler,
+    pub on_checkbox_toggle: BoolValueHandler,
 }
 
 pub struct PageContext<'a> {
@@ -186,6 +190,13 @@ pub fn render_page_sections(
         PageId::SettingRow => glass_pages::render_setting_row(pctx),
         PageId::Slider => glass_pages::render_slider(pctx),
         PageId::Switch => glass_pages::render_switch(pctx),
+        PageId::Checkbox => primitives_pages::render_checkbox(pctx),
+        PageId::Alert => primitives_pages::render_alert(pctx),
+        PageId::Spinner => primitives_pages::render_spinner(pctx),
+        PageId::Progress => primitives_pages::render_progress(pctx),
+        PageId::EmptyState => primitives_pages::render_empty_state(pctx),
+        PageId::CopyButton => primitives_pages::render_copy_button(pctx),
+        PageId::DescriptionList => primitives_pages::render_description_list(pctx),
     }
 }
 
@@ -212,6 +223,7 @@ mod tests {
             on_slider_knob: Rc::new(|_, _, _| {}),
             on_slider_capsule: Rc::new(|_, _, _| {}),
             on_switch_toggle: Rc::new(|_, _, _| {}),
+            on_checkbox_toggle: Rc::new(|_, _, _| {}),
         }
     }
 
