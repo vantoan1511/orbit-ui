@@ -251,12 +251,19 @@ impl RenderOnce for Popover {
         .absolute()
         .inset_0();
 
+        let parent_view_id = window.current_view();
         let toggle_state = state.clone();
+        let open_at_render = is_open;
         let trigger_wrapper = div()
             .id((self.id.clone(), "trigger"))
             .relative()
-            .on_click(move |_event, window, cx| {
+            .on_mouse_down(MouseButton::Left, move |_event, window, cx| {
+                window.prevent_default();
                 cx.stop_propagation();
+                if toggle_state.read(cx).open != open_at_render {
+                    cx.notify(parent_view_id);
+                    return;
+                }
                 if controlled_open.is_some() {
                     let next = !toggle_state.read(cx).open;
                     let cb = toggle_state.read(cx).on_open_change.clone();
@@ -266,6 +273,7 @@ impl RenderOnce for Popover {
                 } else {
                     toggle_state.update(cx, |s, cx| s.toggle(window, cx));
                 }
+                cx.notify(parent_view_id);
             })
             .child(bounds_tracker)
             .when_some(self.trigger, |el, trigger| el.child(trigger));
@@ -273,7 +281,6 @@ impl RenderOnce for Popover {
         let overlay = if is_open {
             if let Some(content_builder) = self.content {
                 let inner_content = content_builder(&state, window, cx);
-                let viewport = window.viewport_size();
                 let pos = anchor_bounds
                     .map(|b| resolve_popover_anchor_position(b, self.anchor))
                     .unwrap_or_else(|| point(px(16.0), px(48.0)));
@@ -282,6 +289,7 @@ impl RenderOnce for Popover {
                 let dismiss_on_out = state.clone();
                 let mut panel_inner = div()
                     .id((self.id.clone(), "panel"))
+                    .occlude()
                     .track_focus(&focus_handle)
                     .on_mouse_down(MouseButton::Left, |_, _, cx| {
                         cx.stop_propagation();
@@ -290,13 +298,15 @@ impl RenderOnce for Popover {
                         if event.keystroke.key == "escape" {
                             cx.stop_propagation();
                             dismiss_on_esc.update(cx, |s, cx| s.dismiss(window, cx));
+                            cx.notify(parent_view_id);
                         }
                     })
                     .child(inner_content);
 
-                if !self.overlay_closable {
+                if self.overlay_closable {
                     panel_inner = panel_inner.on_mouse_down_out(move |_event, window, cx| {
                         dismiss_on_out.update(cx, |s, cx| s.dismiss(window, cx));
+                        cx.notify(parent_view_id);
                     });
                 }
 
@@ -315,37 +325,7 @@ impl RenderOnce for Popover {
                     .snap_to_window_with_margin(px(POPOVER_VIEWPORT_MARGIN_PX))
                     .child(panel);
 
-                let layer = if self.overlay_closable {
-                    let dismiss_left = state.clone();
-                    let dismiss_right = state.clone();
-                    div()
-                        .id((self.id.clone(), "overlay"))
-                        .absolute()
-                        .inset_0()
-                        .w(viewport.width)
-                        .h(viewport.height)
-                        .child(
-                            div()
-                                .id((self.id.clone(), "backdrop"))
-                                .absolute()
-                                .inset_0()
-                                .occlude()
-                                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                                    cx.stop_propagation();
-                                    dismiss_left.update(cx, |s, cx| s.dismiss(window, cx));
-                                })
-                                .on_mouse_down(MouseButton::Right, move |_, window, cx| {
-                                    cx.stop_propagation();
-                                    dismiss_right.update(cx, |s, cx| s.dismiss(window, cx));
-                                }),
-                        )
-                        .child(anchored_panel)
-                        .into_any_element()
-                } else {
-                    anchored_panel.into_any_element()
-                };
-
-                Some(deferred(layer).with_priority(POPOVER_OVERLAY_PRIORITY))
+                Some(deferred(anchored_panel).with_priority(POPOVER_OVERLAY_PRIORITY))
             } else {
                 None
             }
