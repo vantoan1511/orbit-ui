@@ -143,8 +143,9 @@ fn test_glass_config_controls_tint_shadows_corners_and_border() {
 }
 
 #[test]
-fn test_elevated_glass_tier_preserves_high_opacity_legibility_across_tints_and_polarities() {
+fn test_elevated_glass_tier_balances_translucency_and_legibility_across_tints_and_polarities() {
     for base in [OrbitTheme::dark(), OrbitTheme::light()] {
+        let floor = if base.is_dark { 0.68 } else { 0.74 };
         for tint in [0.0_f32, 0.16, 0.50, 1.0] {
             let theme = base.with_glass_config(GlassConfig {
                 tint,
@@ -152,16 +153,25 @@ fn test_elevated_glass_tier_preserves_high_opacity_legibility_across_tints_and_p
             });
             let style = resolve_glass_surface_style(GlassTier::Elevated, 0.0, None, &theme);
             assert!(
-                style.fill_top.a >= 0.93 && style.fill_top.a <= 1.0,
-                "elevated fill_top alpha {} too translucent at tint={tint}",
+                style.fill_top.a >= floor && style.fill_top.a <= 1.0,
+                "elevated fill_top alpha {} out of readable glass range at tint={tint}",
                 style.fill_top.a
             );
             assert!(
-                style.fill_bottom.a >= style.fill_top.a && style.fill_bottom.a <= 1.0,
-                "elevated fill_bottom alpha {} invalid at tint={tint}",
+                style.fill_bottom.a >= floor && style.fill_bottom.a <= 1.0,
+                "elevated fill_bottom alpha {} out of readable glass range at tint={tint}",
                 style.fill_bottom.a
             );
         }
+
+        // Default glass tint stays visibly translucent (not solid opaque) while remaining readable.
+        let default_glass = base.with_glass_config(GlassConfig {
+            tint: 0.16,
+            ..GlassConfig::default()
+        });
+        let glass_style = resolve_glass_surface_style(GlassTier::Elevated, 0.0, None, &default_glass);
+        assert!(glass_style.fill_top.a < 0.88);
+        assert!(glass_style.fill_bottom.a < 0.88);
 
         // Flat solid tint (1.0) resolves to fully opaque elevated overlays.
         let flat_theme = base.with_glass_config(GlassConfig::flat());
@@ -174,11 +184,11 @@ fn test_elevated_glass_tier_preserves_high_opacity_legibility_across_tints_and_p
         let mut leaky_theme = base.clone();
         leaky_theme.surface.bg_overlay.a = 0.25;
         let clamped = resolve_glass_surface_style(GlassTier::Elevated, 0.0, None, &leaky_theme);
-        assert!(clamped.fill_top.a >= 0.93);
-        assert!(clamped.fill_bottom.a >= 0.93);
+        assert!(clamped.fill_top.a >= floor);
+        assert!(clamped.fill_bottom.a >= floor);
     }
 
-    // Dark elevated overlays apply a subtle top-lit sheen over `bg_overlay`.
+    // Dark elevated overlays apply a cool sky-lit top sheen over `bg_overlay`.
     let dark_elevated = resolve_glass_surface_style(GlassTier::Elevated, 0.0, None, &OrbitTheme::dark());
     assert!(dark_elevated.fill_top.r > dark_elevated.fill_bottom.r);
     assert!(dark_elevated.fill_top.b > dark_elevated.fill_bottom.b);
