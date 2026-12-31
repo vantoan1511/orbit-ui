@@ -30,8 +30,18 @@ pub use components::input::{
     NumberInputEvent, SearchInput, StepAction, TextInputState, clear_input, create_input_state,
     focus_input, input_focus_handle, resolve_input_style,
 };
+pub use components::kbd::{Kbd, format_keystroke_parts};
 pub use components::menu::{
     MenuClickHandler, MenuElementBuilder, MenuEntry, MenuItem, PopupMenu,
+};
+pub use components::overlay::{
+    CancelOverlay, ConfirmOverlay, OverlayLayer, OverlayRoot, OverlayState, OverlayWindowExt,
+    dialog::{
+        AlertDialog, AlertDialogBuilder, Dialog, DialogBuilder, DialogCloseHandler,
+        DialogDecisionHandler, DialogFooter, DialogHeader, DialogTitle,
+    },
+    sheet::{Sheet, SheetBuilder, SheetCloseHandler, SheetSide},
+    toast::{DEFAULT_TOAST_DURATION, Toast, ToastSnapshot, ToastVariant},
 };
 pub use components::popover::{
     DropdownMenu, DropdownMenuBuilder, Popover, PopoverContentBuilder, PopoverOpenChangeHandler,
@@ -41,6 +51,10 @@ pub use components::progress::{ProgressBar, ProgressRing, ProgressSize, clamp_pr
 pub use components::segmented::{SegmentOption, SegmentSelectHandler, SegmentedControl};
 pub use components::select::{Select, SelectEvent, SelectState};
 pub use components::setting_row::SettingRow;
+pub use components::settings::{
+    NumberFieldOptions, SettingsDefaultValue, SettingsElementDecorator, SettingsField,
+    SettingsGroup, SettingsItem, SettingsLayout, SettingsPage, SettingsRenderOptions,
+};
 pub use components::slider::{
     Slider, SliderChangeHandler, SliderVariant, normalize_slider_position,
 };
@@ -68,9 +82,15 @@ pub use theme::{
     wallpaper_viewport_rect_for_window,
 };
 
-/// Registers the bundled Inter Variable font (when missing from the runtime) and initializes
-/// the default `OrbitTheme` global on `cx` if not already set.
+/// Registers the bundled Inter Variable font (when missing from the runtime), binds overlay
+/// dismissal shortcuts, and initializes the default `OrbitTheme` global on `cx` if not already set.
 pub fn init(cx: &mut gpui::App) {
+    cx.bind_keys([gpui::KeyBinding::new(
+        "escape",
+        CancelOverlay,
+        Some("OrbitOverlay"),
+    )]);
+
     let resolved_ui_family = match ensure_default_fonts_registered(cx.text_system()) {
         Ok((family, _registered_bundled)) => Some(family),
         Err(err) => {
@@ -104,3 +124,7 @@ mod primitives_tests;
 #[cfg(test)]
 #[path = "tests/phase2_interactive.rs"]
 mod phase2_interactive_tests;
+
+#[cfg(test)]
+#[path = "tests/phase3_overlays_settings.rs"]
+mod phase3_overlays_settings_tests;

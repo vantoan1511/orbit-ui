@@ -27,6 +27,8 @@ pub use wallpaper::{
 
 use gpui::{App, Global, Pixels, Rgba, Styled, WindowAppearance, px};
 
+use crate::motion::MotionConfig;
+
 /// Theme polarity preference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ThemeMode {
@@ -63,6 +65,7 @@ pub struct OrbitTheme {
     pub semantic: SemanticTokens,
     pub glass: GlassTokens,
     pub glass_config: GlassConfig,
+    pub motion: MotionConfig,
     pub spacing: SpacingTokens,
     pub radius: RadiusTokens,
     pub typography: TypographyTokens,
@@ -106,6 +109,7 @@ impl OrbitTheme {
             semantic,
             glass,
             glass_config: GlassConfig::default(),
+            motion: MotionConfig::default(),
             spacing: SpacingTokens::default(),
             radius: RadiusTokens::default(),
             typography: TypographyTokens::default(),
@@ -128,6 +132,7 @@ impl OrbitTheme {
         let mut resolved = Self::resolve(mode, window_appearance);
         resolved.typography = self.typography.clone();
         resolved.glass_config = self.glass_config;
+        resolved.motion = self.motion;
         resolved
     }
 
