@@ -198,7 +198,6 @@ pub(crate) fn render_toast_stack(
         let card = GlassSurface::with_tier(GlassTier::Elevated)
             .accent_tint(shade.solid)
             .w_full()
-            .bg(theme.surface.bg_overlay)
             .px(px(12.0))
             .py(px(10.0))
             .flex()

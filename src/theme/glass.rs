@@ -491,14 +491,43 @@ pub fn resolve_glass_surface_style(
             18.0_f32,
             0.90_f32,
         ),
-        GlassTier::Elevated => (
-            scale_alpha(g.elevated_top, tint_scale),
-            scale_alpha(g.elevated_bottom, tint_scale),
-            g.border_rim_strong,
-            px(18.0 * radius_scale),
-            22.0_f32,
-            1.05_f32,
-        ),
+        GlassTier::Elevated => {
+            let base = theme.surface.bg_overlay;
+            // Floating overlays (menus, popovers, selects, tooltips, dialogs, sheets, toasts)
+            // render above sibling in-window text without per-element backdrop blur, so they
+            // anchor to a high-opacity frosted `surface.bg_overlay` gradient to prevent text bleed.
+            let base_alpha = if base.a < 1.0 {
+                base.a.clamp(0.93, 0.99)
+            } else {
+                lerp(0.93, 1.0, cfg.tint)
+            };
+            let sheen_target = if theme.is_dark {
+                rgba_hex(0xeef4ff, 1.0)
+            } else {
+                rgba_hex(0xffffff, 1.0)
+            };
+            let sheen_weight = if theme.is_dark { 0.055 } else { 0.35 };
+            let fill_top = Rgba {
+                r: lerp(base.r, sheen_target.r, sheen_weight).clamp(0.0, 1.0),
+                g: lerp(base.g, sheen_target.g, sheen_weight).clamp(0.0, 1.0),
+                b: lerp(base.b, sheen_target.b, sheen_weight).clamp(0.0, 1.0),
+                a: base_alpha,
+            };
+            let fill_bottom = Rgba {
+                r: base.r,
+                g: base.g,
+                b: base.b,
+                a: (base_alpha + 0.02).min(1.0),
+            };
+            (
+                fill_top,
+                fill_bottom,
+                g.border_rim_strong,
+                px(18.0 * radius_scale),
+                22.0_f32,
+                1.05_f32,
+            )
+        }
         GlassTier::Pill => (
             scale_alpha(g.elevated_top, tint_scale),
             scale_alpha(g.floating_bottom, tint_scale),
