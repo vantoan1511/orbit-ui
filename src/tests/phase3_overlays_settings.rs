@@ -8,9 +8,9 @@ use gpui::{
 
 use crate::{
     AlertDialog, CancelOverlay, Dialog, DialogFooter, DialogHeader, DialogTitle, Kbd,
-    MotionPreference, NumberFieldOptions, OrbitTheme, OverlayRoot, OverlayWindowExt as _,
-    SettingsField, SettingsGroup, SettingsItem, SettingsLayout, SettingsPage, Sheet, Toast,
-    ToastVariant, format_keystroke_parts,
+    MotionPreference, NumberFieldOptions, OrbitTheme, OverlayLayer, OverlayRoot, OverlayState,
+    OverlayWindowExt as _, SettingsField, SettingsGroup, SettingsItem, SettingsLayout,
+    SettingsPage, Sheet, Toast, ToastVariant, format_keystroke_parts,
 };
 
 struct BlankHost;
@@ -331,4 +331,120 @@ fn test_settings_layout_renders_controls_and_shows_reset_when_modified(cx: &mut 
         assert!(state.enabled);
         assert_eq!(state.retention, 10.0);
     });
+}
+
+struct FlexColOverlayHost {
+    overlay_state: gpui::Entity<OverlayState>,
+    _overlay_obs: gpui::Subscription,
+    button_clicks: Rc<Cell<usize>>,
+}
+
+impl Render for FlexColOverlayHost {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let clicks = Rc::clone(&self.button_clicks);
+        div()
+            .id("flex-col-host")
+            .relative()
+            .flex()
+            .flex_col()
+            .size_full()
+            .child(div().w_full().h(px(38.0)).flex_shrink_0().child("Titlebar"))
+            .child(
+                div()
+                    .flex_1()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        div()
+                            .id("underlying-action-btn")
+                            .debug_selector(|| "underlying-action-btn".to_string())
+                            .w(px(120.0))
+                            .h(px(32.0))
+                            .on_click(move |_, _, _| {
+                                clicks.set(clicks.get() + 1);
+                            })
+                            .child("Click Me"),
+                    ),
+            )
+            .child(OverlayLayer::new(self.overlay_state.clone()))
+    }
+}
+
+#[gpui::test]
+fn test_overlay_layer_in_flex_col_host_centers_dialog_and_allows_toast_passthrough(
+    cx: &mut TestAppContext,
+) {
+    cx.update(|cx| {
+        crate::init(cx);
+        let mut theme = OrbitTheme::dark();
+        theme.motion.animations = MotionPreference::Off;
+        crate::set_theme(theme, cx);
+    });
+
+    let button_clicks = Rc::new(Cell::new(0usize));
+    let clicks_for_host = Rc::clone(&button_clicks);
+    let (_host, visual_cx) = cx.add_window_view(|window, cx| {
+        let overlay_state = OverlayState::attach(window, cx);
+        let _overlay_obs = cx.observe(&overlay_state, |_, _, cx| cx.notify());
+        FlexColOverlayHost {
+            overlay_state,
+            _overlay_obs,
+            button_clicks: clicks_for_host,
+        }
+    });
+
+    let viewport = visual_cx.update(|window, cx| {
+        window.open_dialog(cx, |dialog: Dialog, _window, _cx| {
+            dialog
+                .centered()
+                .width(px(400.0))
+                .p_0()
+                .child(div().w_full().h(px(240.0)).child("Centered Settings"))
+        });
+        let _ = window.draw(cx);
+        window.viewport_size()
+    });
+
+    let Some(backdrop) = visual_cx.debug_bounds("orbit-dialog-backdrop-1") else {
+        panic!("expected orbit-dialog-backdrop-1 bounds");
+    };
+    let Some(panel) = visual_cx.debug_bounds("orbit-dialog-panel-1") else {
+        panic!("expected orbit-dialog-panel-1 bounds");
+    };
+
+    assert!(f32::from(backdrop.origin.x).abs() <= 1.0);
+    assert!(f32::from(backdrop.origin.y).abs() <= 1.0);
+    assert!((f32::from(backdrop.size.width) - f32::from(viewport.width)).abs() <= 1.0);
+    assert!((f32::from(backdrop.size.height) - f32::from(viewport.height)).abs() <= 1.0);
+
+    let panel_center = panel.center();
+    let expected_cx = f32::from(viewport.width) * 0.5;
+    let expected_cy = f32::from(viewport.height) * 0.5;
+    assert!(
+        (f32::from(panel_center.x) - expected_cx).abs() <= 2.0,
+        "panel center X {} should match viewport center {}",
+        f32::from(panel_center.x),
+        expected_cx
+    );
+    assert!(
+        (f32::from(panel_center.y) - expected_cy).abs() <= 2.0,
+        "panel center Y {} should match viewport center {} (not pushed to bottom)",
+        f32::from(panel_center.y),
+        expected_cy
+    );
+
+    // Dismiss dialog and push a toast: underlying button clicks must pass through OverlayLayer.
+    visual_cx.update(|window, cx| {
+        window.close_dialog(cx);
+        window.push_toast(Toast::new("Saved").autohide(false), cx);
+        let _ = window.draw(cx);
+    });
+    let Some(btn_bounds) = visual_cx.debug_bounds("underlying-action-btn") else {
+        panic!("expected underlying-action-btn bounds");
+    };
+    visual_cx.simulate_click(btn_bounds.center(), gpui::Modifiers::default());
+    visual_cx.run_until_parked();
+    assert_eq!(button_clicks.get(), 1);
 }
