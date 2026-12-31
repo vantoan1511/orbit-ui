@@ -605,6 +605,9 @@ impl RenderOnce for OverlayLayer {
         let state_for_cancel = self.state.clone();
         div()
             .id("orbit-overlay-layer")
+            .absolute()
+            .inset_0()
+            .size_full()
             .key_context("OrbitOverlay")
             .on_action(move |_: &CancelOverlay, window, cx| {
                 OverlayState::dismiss_top_overlay(&state_for_cancel, window, cx);

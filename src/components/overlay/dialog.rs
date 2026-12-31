@@ -541,7 +541,7 @@ pub(crate) fn render_dialog_layer(
         );
     }
 
-    let surface_fill = theme.surface.bg_card;
+    let surface_fill = theme.surface.bg_overlay;
     let panel = GlassSurface::with_tier(GlassTier::Elevated)
         .w(width)
         .overflow_hidden()
