@@ -213,12 +213,10 @@ pub(crate) fn render_sheet_layer(
             .children(sheet.children),
     );
 
-    let panel_bg = theme.surface.bg_overlay;
     let panel = GlassSurface::with_tier(GlassTier::Elevated)
         .radius(px(0.0))
         .w(px(clamped_width))
         .h_full()
-        .bg(panel_bg)
         .overflow_hidden()
         .child(body);
 

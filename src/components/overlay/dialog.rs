@@ -541,11 +541,9 @@ pub(crate) fn render_dialog_layer(
         );
     }
 
-    let surface_fill = theme.surface.bg_overlay;
     let panel = GlassSurface::with_tier(GlassTier::Elevated)
         .w(width)
         .overflow_hidden()
-        .bg(surface_fill)
         .child(panel_inner);
 
     let mut panel_shell = div()

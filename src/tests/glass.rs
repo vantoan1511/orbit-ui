@@ -143,6 +143,48 @@ fn test_glass_config_controls_tint_shadows_corners_and_border() {
 }
 
 #[test]
+fn test_elevated_glass_tier_preserves_high_opacity_legibility_across_tints_and_polarities() {
+    for base in [OrbitTheme::dark(), OrbitTheme::light()] {
+        for tint in [0.0_f32, 0.16, 0.50, 1.0] {
+            let theme = base.with_glass_config(GlassConfig {
+                tint,
+                ..GlassConfig::default()
+            });
+            let style = resolve_glass_surface_style(GlassTier::Elevated, 0.0, None, &theme);
+            assert!(
+                style.fill_top.a >= 0.93 && style.fill_top.a <= 1.0,
+                "elevated fill_top alpha {} too translucent at tint={tint}",
+                style.fill_top.a
+            );
+            assert!(
+                style.fill_bottom.a >= style.fill_top.a && style.fill_bottom.a <= 1.0,
+                "elevated fill_bottom alpha {} invalid at tint={tint}",
+                style.fill_bottom.a
+            );
+        }
+
+        // Flat solid tint (1.0) resolves to fully opaque elevated overlays.
+        let flat_theme = base.with_glass_config(GlassConfig::flat());
+        let flat_style = resolve_glass_surface_style(GlassTier::Elevated, 0.0, None, &flat_theme);
+        assert_eq!(flat_style.fill_top.a, 1.0);
+        assert_eq!(flat_style.fill_bottom.a, 1.0);
+
+        // Even if a host supplies a low-alpha `surface.bg_overlay`, Elevated clamps above the
+        // readability floor so popovers and dropdown menus never bleed underlying text through.
+        let mut leaky_theme = base.clone();
+        leaky_theme.surface.bg_overlay.a = 0.25;
+        let clamped = resolve_glass_surface_style(GlassTier::Elevated, 0.0, None, &leaky_theme);
+        assert!(clamped.fill_top.a >= 0.93);
+        assert!(clamped.fill_bottom.a >= 0.93);
+    }
+
+    // Dark elevated overlays apply a subtle top-lit sheen over `bg_overlay`.
+    let dark_elevated = resolve_glass_surface_style(GlassTier::Elevated, 0.0, None, &OrbitTheme::dark());
+    assert!(dark_elevated.fill_top.r > dark_elevated.fill_bottom.r);
+    assert!(dark_elevated.fill_top.b > dark_elevated.fill_bottom.b);
+}
+
+#[test]
 fn test_outer_shadow_rings_composite_to_exact_peak_alpha_and_decay_monotonically() {
     assert!(compute_outer_shadow_rings(0.0, 0.4).is_empty());
     assert!(compute_outer_shadow_rings(20.0, 0.0).is_empty());
