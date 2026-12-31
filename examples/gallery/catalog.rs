@@ -17,6 +17,13 @@ pub enum PageId {
     SettingRow,
     Slider,
     Switch,
+    Checkbox,
+    Alert,
+    Spinner,
+    Progress,
+    EmptyState,
+    CopyButton,
+    DescriptionList,
 }
 
 impl PageId {
@@ -38,6 +45,13 @@ impl PageId {
         Self::SettingRow,
         Self::Slider,
         Self::Switch,
+        Self::Checkbox,
+        Self::Alert,
+        Self::Spinner,
+        Self::Progress,
+        Self::EmptyState,
+        Self::CopyButton,
+        Self::DescriptionList,
     ];
 
     pub const fn slug(self) -> &'static str {
@@ -59,6 +73,13 @@ impl PageId {
             Self::SettingRow => "setting-row",
             Self::Slider => "slider",
             Self::Switch => "switch",
+            Self::Checkbox => "checkbox",
+            Self::Alert => "alert",
+            Self::Spinner => "spinner",
+            Self::Progress => "progress",
+            Self::EmptyState => "empty-state",
+            Self::CopyButton => "copy-button",
+            Self::DescriptionList => "description-list",
         }
     }
 }
@@ -380,6 +401,69 @@ pub const CATALOG: &[CatalogEntry] = &[
         keywords: &[
             "switch", "toggle", "boolean", "checkbox", "pill", "on", "off",
         ],
+        supports_api_tab: true,
+    },
+    CatalogEntry {
+        id: PageId::Checkbox,
+        group: CatalogGroup::Components,
+        category_label: "FORMS",
+        title: "Checkbox",
+        description: "Tri-state interactive checkbox supporting checked, indeterminate, disabled, and label variants.",
+        keywords: &["checkbox", "check", "indeterminate", "selection", "form"],
+        supports_api_tab: true,
+    },
+    CatalogEntry {
+        id: PageId::Alert,
+        group: CatalogGroup::Components,
+        category_label: "FEEDBACK",
+        title: "Alert",
+        description: "Semantic frosted alert card and workspace banner with info, success, warning, and danger tones.",
+        keywords: &["alert", "banner", "warning", "error", "danger", "notice"],
+        supports_api_tab: true,
+    },
+    CatalogEntry {
+        id: PageId::Spinner,
+        group: CatalogGroup::Components,
+        category_label: "FEEDBACK",
+        title: "Spinner",
+        description: "Pure-GPUI vector circular loading spinner synchronized via GPUI animations.",
+        keywords: &["spinner", "loading", "busy", "indicator", "arc"],
+        supports_api_tab: true,
+    },
+    CatalogEntry {
+        id: PageId::Progress,
+        group: CatalogGroup::Components,
+        category_label: "FEEDBACK",
+        title: "Progress",
+        description: "Determinate and indeterminate horizontal ProgressBar and circular vector ProgressRing.",
+        keywords: &["progress", "bar", "ring", "telemetry", "percent", "meter"],
+        supports_api_tab: true,
+    },
+    CatalogEntry {
+        id: PageId::EmptyState,
+        group: CatalogGroup::Components,
+        category_label: "DATA DISPLAY",
+        title: "EmptyState",
+        description: "Centered frosted glass empty placeholder with icon badge, description, and action slot.",
+        keywords: &["empty", "placeholder", "zero", "fallback", "state"],
+        supports_api_tab: true,
+    },
+    CatalogEntry {
+        id: PageId::CopyButton,
+        group: CatalogGroup::Components,
+        category_label: "ACTIONS",
+        title: "CopyButton",
+        description: "Clipboard button supporting static payloads, lazy resolvers, tooltips, and on_copied hooks.",
+        keywords: &["copy", "clipboard", "button", "paste", "snippet"],
+        supports_api_tab: true,
+    },
+    CatalogEntry {
+        id: PageId::DescriptionList,
+        group: CatalogGroup::Components,
+        category_label: "DATA DISPLAY",
+        title: "DescriptionList",
+        description: "Bordered glass key-value metadata table with monospace values and arbitrary element cells.",
+        keywords: &["description", "metadata", "key-value", "kv", "details", "list"],
         supports_api_tab: true,
     },
 ];
@@ -1069,6 +1153,21 @@ const TOC_SWITCH_API: &[TocItem] = &[
     TocItem { id: "switch-builders", label: "Props & Builders", child_index: 1, indent: false },
 ];
 
+const TOC_PRIMITIVE_3: &[TocItem] = &[
+    TocItem { id: "preview", label: "Overview Preview", child_index: 1, indent: false },
+    TocItem { id: "usage", label: "Usage", child_index: 2, indent: false },
+    TocItem { id: "details", label: "Variants", child_index: 3, indent: true },
+];
+
+const TOC_PRIMITIVE_2: &[TocItem] = &[
+    TocItem { id: "preview", label: "Overview Preview", child_index: 1, indent: false },
+    TocItem { id: "usage", label: "Usage", child_index: 2, indent: false },
+];
+
+const TOC_PRIMITIVE_API: &[TocItem] = &[
+    TocItem { id: "primitive-builders", label: "Props & Builders", child_index: 1, indent: false },
+];
+
 pub fn page_toc(page: PageId, tab: PageTab) -> &'static [TocItem] {
     match (page, tab) {
         (PageId::Overview, _) => TOC_OVERVIEW,
@@ -1104,6 +1203,21 @@ pub fn page_toc(page: PageId, tab: PageTab) -> &'static [TocItem] {
         (PageId::Slider, PageTab::Api) => TOC_SLIDER_API,
         (PageId::Switch, PageTab::Examples) => TOC_SWITCH_EXAMPLES,
         (PageId::Switch, PageTab::Api) => TOC_SWITCH_API,
+        (PageId::Checkbox | PageId::Alert, PageTab::Examples) => TOC_PRIMITIVE_3,
+        (
+            PageId::Spinner | PageId::Progress | PageId::EmptyState | PageId::CopyButton | PageId::DescriptionList,
+            PageTab::Examples,
+        ) => TOC_PRIMITIVE_2,
+        (
+            PageId::Checkbox
+            | PageId::Alert
+            | PageId::Spinner
+            | PageId::Progress
+            | PageId::EmptyState
+            | PageId::CopyButton
+            | PageId::DescriptionList,
+            PageTab::Api,
+        ) => TOC_PRIMITIVE_API,
     }
 }
 
@@ -2343,6 +2457,71 @@ const API_SWITCH: &[ApiSection] = &[
     },
 ];
 
+const API_CHECKBOX: &[ApiSection] = &[ApiSection {
+    id: "primitive-builders",
+    title: "Props & Builders",
+    rows: &[
+        ApiRow { name: "Checkbox::new(id)", signature: "fn(id) -> Self", default_value: "unchecked, Md", description: "Creates a tri-state checkbox." },
+        ApiRow { name: ".checked(bool) / .indeterminate(bool)", signature: "bool", default_value: "false", description: "Controls checked or partial selection indicator." },
+        ApiRow { name: ".on_change(cb)", signature: "Fn(&bool, &mut Window, &mut App)", default_value: "None", description: "Invoked with the toggled boolean on click." },
+    ],
+}];
+
+const API_ALERT: &[ApiSection] = &[ApiSection {
+    id: "primitive-builders",
+    title: "Props & Builders",
+    rows: &[
+        ApiRow { name: "Alert::info/success/warning/danger", signature: "fn(id, message) -> Self", default_value: "Info, Md", description: "Constructs a semantic alert card." },
+        ApiRow { name: ".banner(bool)", signature: "bool", default_value: "false", description: "Renders as a full-width top workspace banner." },
+        ApiRow { name: ".on_close(cb)", signature: "Fn(&ClickEvent, &mut Window, &mut App)", default_value: "None", description: "Shows a dismiss button invoking cb." },
+    ],
+}];
+
+const API_SPINNER: &[ApiSection] = &[ApiSection {
+    id: "primitive-builders",
+    title: "Props & Builders",
+    rows: &[
+        ApiRow { name: "Spinner::new()", signature: "fn() -> Self", default_value: "Sm (16px)", description: "Creates an animated vector arc spinner." },
+        ApiRow { name: ".size(SpinnerSize)", signature: "Xs | Sm | Md | Lg", default_value: "Sm", description: "Sets diameter and stroke width." },
+        ApiRow { name: ".color(Rgba)", signature: "Rgba", default_value: "theme.accent.accent", description: "Overrides foreground arc color." },
+    ],
+}];
+
+const API_PROGRESS: &[ApiSection] = &[ApiSection {
+    id: "primitive-builders",
+    title: "Props & Builders",
+    rows: &[
+        ApiRow { name: "ProgressBar::new(id).value(pct)", signature: "f32 (0.0..=100.0)", default_value: "0.0, Sm", description: "Horizontal bar with clamped percentage and indeterminate .loading(bool)." },
+        ApiRow { name: "ProgressRing::new(id).value(pct)", signature: "f32 (0.0..=100.0)", default_value: "0.0, 48px", description: "Circular vector ring supporting .diameter(Pixels) and .loading(bool)." },
+    ],
+}];
+
+const API_EMPTY_STATE: &[ApiSection] = &[ApiSection {
+    id: "primitive-builders",
+    title: "Props & Builders",
+    rows: &[
+        ApiRow { name: "EmptyState::new(title)", signature: "fn(title) -> Self", default_value: "compact=false", description: "Centered glass empty state with .description(), .icon(), and .action()." },
+    ],
+}];
+
+const API_COPY_BUTTON: &[ApiSection] = &[ApiSection {
+    id: "primitive-builders",
+    title: "Props & Builders",
+    rows: &[
+        ApiRow { name: "CopyButton::new(id)", signature: "fn(id) -> Self", default_value: "Ghost, Xs", description: "Writes .value(...) or lazy .value_fn(...) to clipboard on click." },
+        ApiRow { name: ".on_copied(cb)", signature: "Fn(SharedString, &mut Window, &mut App)", default_value: "None", description: "Invoked after clipboard write." },
+    ],
+}];
+
+const API_DESCRIPTION_LIST: &[ApiSection] = &[ApiSection {
+    id: "primitive-builders",
+    title: "Props & Builders",
+    rows: &[
+        ApiRow { name: "DescriptionList::new()", signature: "fn() -> Self", default_value: "columns=1, bordered=true", description: "Structured key-value table with .item(DescriptionItem)." },
+        ApiRow { name: "DescriptionItem::new(label)", signature: "fn(label) -> Self", default_value: "—", description: "Accepts .value_text(str), .monospace(bool), or .value_element(el)." },
+    ],
+}];
+
 pub fn page_api_sections(page: PageId) -> &'static [ApiSection] {
     match page {
         PageId::Overview => &[],
@@ -2362,6 +2541,13 @@ pub fn page_api_sections(page: PageId) -> &'static [ApiSection] {
         PageId::SettingRow => API_SETTING_ROW,
         PageId::Slider => API_SLIDER,
         PageId::Switch => API_SWITCH,
+        PageId::Checkbox => API_CHECKBOX,
+        PageId::Alert => API_ALERT,
+        PageId::Spinner => API_SPINNER,
+        PageId::Progress => API_PROGRESS,
+        PageId::EmptyState => API_EMPTY_STATE,
+        PageId::CopyButton => API_COPY_BUTTON,
+        PageId::DescriptionList => API_DESCRIPTION_LIST,
     }
 }
 

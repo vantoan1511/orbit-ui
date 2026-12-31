@@ -415,11 +415,20 @@ impl GalleryView {
             }
         });
         let on_switch_toggle: BoolValueHandler = Rc::new({
-            let e = entity;
+            let e = entity.clone();
             move |next, _window, cx| {
                 e.update(cx, |this, cx| {
                     this.demos.switch_enabled = next;
                     this.switch_spring.set_target(if next { 1.0 } else { 0.0 });
+                    cx.notify();
+                });
+            }
+        });
+        let on_checkbox_toggle: BoolValueHandler = Rc::new({
+            let e = entity;
+            move |next, _window, cx| {
+                e.update(cx, |this, cx| {
+                    this.demos.checkbox_checked = next;
                     cx.notify();
                 });
             }
@@ -440,6 +449,7 @@ impl GalleryView {
             on_slider_knob,
             on_slider_capsule,
             on_switch_toggle,
+            on_checkbox_toggle,
         }
     }
 
@@ -908,6 +918,7 @@ mod tests {
                         "setting-row-builders" => "gallery-toc-setting-row-builders",
                         "slider-builders" => "gallery-toc-slider-builders",
                         "switch-builders" => "gallery-toc-switch-builders",
+                        "primitive-builders" => "gallery-toc-primitive-builders",
                         other => panic!("unexpected first TOC id: {other}"),
                     };
                     assert!(

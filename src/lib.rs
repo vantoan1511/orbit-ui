@@ -2,23 +2,36 @@ pub mod components;
 pub mod motion;
 pub mod theme;
 
+pub use components::alert::{
+    Alert, AlertCloseHandler, AlertSize, AlertStyle, AlertVariant, resolve_alert_style,
+};
 pub use components::badge::{
-    Badge, BadgeStyle, BadgeVariant, StatusDot, StatusTone, resolve_badge_style,
+    Badge, BadgeSize, BadgeStyle, BadgeVariant, StatusDot, StatusTone, resolve_badge_style,
     resolve_status_shade,
 };
 pub use components::button::{
     Button, ButtonClickHandler, ButtonSize, ButtonStyle, ButtonVariant, resolve_button_style,
 };
+pub use components::checkbox::{
+    Checkbox, CheckboxChangeHandler, CheckboxSize, CheckboxStyle, resolve_checkbox_style,
+};
+pub use components::copy_button::{
+    CopyButton, CopyCallback, CopyValueResolver, resolve_copy_payload,
+};
+pub use components::description_list::{DescriptionItem, DescriptionList};
+pub use components::empty_state::EmptyState;
 pub use components::glass::GlassSurface;
 pub use components::input::{
     Input, InputClearHandler, InputSize, InputState, InputStyle, SearchInput, clear_input,
     create_input_state, focus_input, input_focus_handle, resolve_input_style,
 };
+pub use components::progress::{ProgressBar, ProgressRing, ProgressSize, clamp_progress_percent};
 pub use components::segmented::{SegmentOption, SegmentSelectHandler, SegmentedControl};
 pub use components::setting_row::SettingRow;
 pub use components::slider::{
     Slider, SliderChangeHandler, SliderVariant, normalize_slider_position,
 };
+pub use components::spinner::{Spinner, SpinnerSize};
 pub use components::switch::{Switch, SwitchToggleHandler};
 pub use components::tabs::{
     TabItem, TabSelectHandler, TabStyle, TabVariant, Tabs, resolve_tab_style,
@@ -70,3 +83,7 @@ pub fn set_theme(theme: OrbitTheme, cx: &mut gpui::App) {
 #[cfg(test)]
 #[path = "tests/cargo_isolation.rs"]
 mod cargo_isolation_tests;
+
+#[cfg(test)]
+#[path = "tests/primitives.rs"]
+mod primitives_tests;
