@@ -15,6 +15,12 @@ pub use components::button::{
 pub use components::checkbox::{
     Checkbox, CheckboxChangeHandler, CheckboxSize, CheckboxStyle, resolve_checkbox_style,
 };
+pub use components::code_editor::{
+    CodeEditor, CodeEditorState, HighlightKind, HighlightSpan, PlainTextHighlighter,
+    SyntaxHighlighter, TabSize, Textarea, TextareaState, compute_line_starts,
+    find_case_insensitive_matches, resolve_highlight_color,
+};
+pub use components::collapsible::Collapsible;
 pub use components::command::{
     CommandCancelHandler, CommandConfirmHandler, CommandGroup, CommandIndexPath, CommandItem,
     CommandItemRenderer, CommandList, CommandState,
@@ -24,6 +30,7 @@ pub use components::copy_button::{
 };
 pub use components::description_list::{DescriptionItem, DescriptionList};
 pub use components::empty_state::EmptyState;
+pub use components::form::{Form, FormField, field, v_form};
 pub use components::glass::GlassSurface;
 pub use components::input::{
     Input, InputClearHandler, InputEvent, InputSize, InputState, InputStyle, NumberInput,
@@ -51,6 +58,7 @@ pub use components::popover::{
     PopoverState, resolve_popover_anchor_position,
 };
 pub use components::progress::{ProgressBar, ProgressRing, ProgressSize, clamp_progress_percent};
+pub use components::radio::{Radio, RadioChangeHandler, RadioGroup, RadioGroupAxis};
 pub use components::scrollbar::{
     ScrollableHandle, Scrollbar, ScrollbarAxis, compute_scrollbar_thumb,
     scroll_offset_from_thumb_origin,
@@ -77,6 +85,10 @@ pub use components::table::{
 };
 pub use components::tabs::{
     TabItem, TabSelectHandler, TabStyle, TabVariant, Tabs, resolve_tab_style,
+};
+pub use components::text_view::{
+    InlineSpan, MarkdownBlock, TextView, parse_inline_spans, parse_markdown_blocks,
+    plain_text_from_blocks,
 };
 pub use components::tooltip::{Tooltip, tooltip_view};
 pub use motion::{
@@ -147,3 +159,7 @@ mod phase3_overlays_settings_tests;
 #[cfg(test)]
 #[path = "tests/phase4_table_split_scroll.rs"]
 mod phase4_table_split_scroll_tests;
+
+#[cfg(test)]
+#[path = "tests/phase5_editor_forms.rs"]
+mod phase5_editor_forms_tests;

@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ElementId, FontWeight, IntoElement, RenderOnce, Rgba, SharedString, Window, div,
-    prelude::*, px,
+    AnyElement, App, ElementId, FontWeight, IntoElement, RenderOnce, Rgba, SharedString, Window,
+    div, prelude::*, px,
 };
 
 use crate::components::TRANSPARENT_RGBA;
@@ -21,11 +21,15 @@ pub enum TabVariant {
     Segmented,
 }
 
+/// Factory for rendering an optional leading element inside a [`TabItem`].
+pub type TabPrefixBuilder = Rc<dyn Fn() -> AnyElement>;
+
 /// Configuration for a single tab entry inside [`Tabs`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct TabItem {
     pub id: SharedString,
     pub label: SharedString,
+    pub prefix: Option<TabPrefixBuilder>,
     pub badge: Option<SharedString>,
     pub disabled: bool,
     pub tooltip: Option<SharedString>,
@@ -37,10 +41,17 @@ impl TabItem {
         Self {
             id: id.into(),
             label: label.into(),
+            prefix: None,
             badge: None,
             disabled: false,
             tooltip: None,
         }
+    }
+
+    /// Attaches an optional leading element builder (e.g. an icon) before the label.
+    pub fn prefix(mut self, prefix: impl Fn() -> AnyElement + 'static) -> Self {
+        self.prefix = Some(Rc::new(prefix));
+        self
     }
 
     /// Attaches an optional trailing count or status badge label.
@@ -246,6 +257,10 @@ fn render_tab_item(
             let tab_id = item.id.clone();
             tab_el = tab_el.on_click(move |_event, window, cx| handler(&tab_id, window, cx));
         }
+    }
+
+    if let Some(prefix) = item.prefix {
+        tab_el = tab_el.child(prefix());
     }
 
     tab_el = tab_el.child(item.label);
