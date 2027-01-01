@@ -43,11 +43,18 @@ pub use components::overlay::{
     sheet::{Sheet, SheetBuilder, SheetCloseHandler, SheetSide},
     toast::{DEFAULT_TOAST_DURATION, Toast, ToastSnapshot, ToastVariant},
 };
+pub use components::pagination::{
+    Pagination, PaginationClickHandler, PaginationSlot, resolve_pagination_slots,
+};
 pub use components::popover::{
     DropdownMenu, DropdownMenuBuilder, Popover, PopoverContentBuilder, PopoverOpenChangeHandler,
     PopoverState, resolve_popover_anchor_position,
 };
 pub use components::progress::{ProgressBar, ProgressRing, ProgressSize, clamp_progress_percent};
+pub use components::scrollbar::{
+    ScrollableHandle, Scrollbar, ScrollbarAxis, compute_scrollbar_thumb,
+    scroll_offset_from_thumb_origin,
+};
 pub use components::segmented::{SegmentOption, SegmentSelectHandler, SegmentedControl};
 pub use components::select::{Select, SelectEvent, SelectState};
 pub use components::setting_row::SettingRow;
@@ -55,11 +62,19 @@ pub use components::settings::{
     NumberFieldOptions, SettingsDefaultValue, SettingsElementDecorator, SettingsField,
     SettingsGroup, SettingsItem, SettingsLayout, SettingsPage, SettingsRenderOptions,
 };
+pub use components::skeleton::Skeleton;
 pub use components::slider::{
     Slider, SliderChangeHandler, SliderVariant, normalize_slider_position,
 };
 pub use components::spinner::{Spinner, SpinnerSize};
+pub use components::split_pane::{
+    SplitAxis, SplitPane, SplitPanel, h_split, normalize_split_ratios,
+    resize_adjacent_split_ratios, split_panel, v_split,
+};
 pub use components::switch::{Switch, SwitchToggleHandler};
+pub use components::table::{
+    Column, ColumnFixed, ColumnSort, DataTable, TableDelegate, TableEvent, TableState,
+};
 pub use components::tabs::{
     TabItem, TabSelectHandler, TabStyle, TabVariant, Tabs, resolve_tab_style,
 };
@@ -128,3 +143,7 @@ mod phase2_interactive_tests;
 #[cfg(test)]
 #[path = "tests/phase3_overlays_settings.rs"]
 mod phase3_overlays_settings_tests;
+
+#[cfg(test)]
+#[path = "tests/phase4_table_split_scroll.rs"]
+mod phase4_table_split_scroll_tests;
