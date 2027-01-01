@@ -96,7 +96,8 @@ pub fn compute_scrollbar_thumb(
     }
 
     let content_len = viewport_len + max_offset;
-    let min_thumb = min_thumb_len.clamp(8.0, track_len);
+    let floor = 8.0_f32.min(track_len);
+    let min_thumb = min_thumb_len.clamp(floor, track_len);
     let thumb_len = ((viewport_len / content_len) * track_len).clamp(min_thumb, track_len);
     let travel = (track_len - thumb_len).max(0.0);
     let progress = (-offset / max_offset).clamp(0.0, 1.0);

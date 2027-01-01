@@ -73,6 +73,12 @@ fn test_scrollbar_thumb_math_and_clamping() {
         None
     );
 
+    // Tiny track shorter than minimum thumb floor must not panic
+    assert_eq!(
+        compute_scrollbar_thumb(4.0, 5000.0, 0.0, 4.0, 28.0),
+        Some((0.0, 4.0))
+    );
+
     // Half visible -> thumb is half of track
     let Some((offset_top, thumb_len)) = compute_scrollbar_thumb(200.0, 200.0, 0.0, 200.0, 28.0)
     else {
