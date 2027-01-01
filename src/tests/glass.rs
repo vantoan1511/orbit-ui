@@ -2,7 +2,8 @@ use gpui::{TestAppContext, WindowBackgroundAppearance, prelude::*, px};
 
 use super::{
     GlassBackgroundMode, GlassBorderStyle, GlassConfig, GlassTier, compute_outer_shadow_rings,
-    resolve_glass_surface_style, resolve_glass_tokens, resolve_glass_window_tint,
+    directional_shadow_extents, resolve_glass_surface_style, resolve_glass_tokens,
+    resolve_glass_window_tint,
 };
 use crate::components::glass::GlassSurface;
 use crate::theme::OrbitTheme;
@@ -22,7 +23,10 @@ fn test_glass_tokens_differ_across_polarity_and_stay_translucent() {
 
 #[test]
 fn test_glass_surface_style_escalates_with_tier_and_spring_lift() {
-    let theme = OrbitTheme::dark();
+    let theme = OrbitTheme::dark().with_glass_config(GlassConfig {
+        border: GlassBorderStyle::Normal,
+        ..GlassConfig::default()
+    });
     let subtle = resolve_glass_surface_style(GlassTier::Subtle, 0.0, None, &theme);
     let floating = resolve_glass_surface_style(GlassTier::Floating, 0.0, None, &theme);
     let lifted = resolve_glass_surface_style(GlassTier::Floating, 1.0, None, &theme);
@@ -32,11 +36,22 @@ fn test_glass_surface_style_escalates_with_tier_and_spring_lift() {
     assert!(lifted.fill_top.a > floating.fill_top.a);
     assert!(lifted.border.a > floating.border.a);
     assert_eq!(pill.radius, theme.radius.pill);
-    // Inset rim highlights remain inset-only (zero interior-bleeding drop shadows on BoxShadow).
-    assert_eq!(subtle.inset_shadows.len(), 2);
+    // Subtle single top hairline highlight only when border != Off (zero all-around edge glare).
+    assert_eq!(subtle.inset_shadows.len(), 1);
     assert!(subtle.inset_shadows.iter().all(|s| s.inset));
-    assert_eq!(floating.inset_shadows.len(), 2);
+    assert_eq!(floating.inset_shadows.len(), 1);
     assert!(floating.inset_shadows.iter().all(|s| s.inset));
+
+    // Default GlassConfig uses Border::Off, 50% tint, 50% shadows, 50% round corners.
+    let default_theme = OrbitTheme::dark();
+    assert_eq!(default_theme.glass_config.tint, 0.50);
+    assert_eq!(default_theme.glass_config.shadows, 0.50);
+    assert_eq!(default_theme.glass_config.round_corners, 0.50);
+    assert_eq!(default_theme.glass_config.border, GlassBorderStyle::Off);
+    let default_floating =
+        resolve_glass_surface_style(GlassTier::Floating, 0.0, None, &default_theme);
+    assert!(default_floating.inset_shadows.is_empty());
+    assert_eq!(default_floating.border.a, 0.0);
 
     // Outer-only halo shadow scales across tiers and spring lift without darkening interior fill.
     let (Some(subtle_outer), Some(floating_outer), Some(lifted_outer)) = (
@@ -58,7 +73,10 @@ fn test_glass_surface_style_escalates_with_tier_and_spring_lift() {
 
 #[test]
 fn test_glass_surface_accent_tint_shifts_fill_and_rim() {
-    let theme = OrbitTheme::dark();
+    let theme = OrbitTheme::dark().with_glass_config(GlassConfig {
+        border: GlassBorderStyle::Normal,
+        ..GlassConfig::default()
+    });
     let plain = resolve_glass_surface_style(GlassTier::Floating, 0.0, None, &theme);
     let tinted =
         resolve_glass_surface_style(GlassTier::Floating, 0.0, Some(theme.accent.accent), &theme);
@@ -112,18 +130,18 @@ fn test_glass_config_controls_tint_shadows_corners_and_border() {
     let max_style = resolve_glass_surface_style(GlassTier::Floating, 0.0, None, &high_tint);
 
     assert_eq!(off_style.border.a, 0.0);
-    assert!(max_style.border.a > 0.2);
+    assert!(max_style.border.a > 0.15);
     assert_eq!(off_style.radius, px(0.0));
     assert!(max_style.radius > px(20.0));
     // shadows = 0.0 and border = Off strips both outer halo shadows and inset rim highlights.
     assert!(off_style.inset_shadows.is_empty());
     assert!(off_style.outer_shadow.is_none());
-    assert_eq!(max_style.inset_shadows.len(), 2);
+    assert_eq!(max_style.inset_shadows.len(), 1);
     let Some(max_outer) = max_style.outer_shadow else {
-        panic!("shadows = 1.0 should produce outer halo");
+        panic!("shadows = 1.0 should produce layered outer shadow");
     };
-    assert!(max_outer.blur > px(25.0));
-    assert!(max_outer.color.a > 0.35);
+    assert!(max_outer.blur > px(20.0));
+    assert!(max_outer.color.a > 0.20 && max_outer.color.a <= 0.42);
 
     // Changing only `shadows` from 0.0 -> 1.0 must never darken the interior glass fill.
     let zero_shadow_theme = base.with_glass_config(GlassConfig {
@@ -145,7 +163,7 @@ fn test_glass_config_controls_tint_shadows_corners_and_border() {
 #[test]
 fn test_elevated_glass_tier_balances_translucency_and_legibility_across_tints_and_polarities() {
     for base in [OrbitTheme::dark(), OrbitTheme::light()] {
-        let floor = if base.is_dark { 0.68 } else { 0.74 };
+        let floor = if base.is_dark { 0.90 } else { 0.92 };
         for tint in [0.0_f32, 0.16, 0.50, 1.0] {
             let theme = base.with_glass_config(GlassConfig {
                 tint,
@@ -164,14 +182,11 @@ fn test_elevated_glass_tier_balances_translucency_and_legibility_across_tints_an
             );
         }
 
-        // Default glass tint stays visibly translucent (not solid opaque) while remaining readable.
-        let default_glass = base.with_glass_config(GlassConfig {
-            tint: 0.16,
-            ..GlassConfig::default()
-        });
+        // Default glass tint stays slightly translucent (not flat 1.0 opaque) while blocking ghost text.
+        let default_glass = base.with_glass_config(GlassConfig::default());
         let glass_style = resolve_glass_surface_style(GlassTier::Elevated, 0.0, None, &default_glass);
-        assert!(glass_style.fill_top.a < 0.88);
-        assert!(glass_style.fill_bottom.a < 0.88);
+        assert!(glass_style.fill_top.a >= floor && glass_style.fill_top.a < 0.99);
+        assert!(glass_style.fill_bottom.a >= floor && glass_style.fill_bottom.a < 0.99);
 
         // Flat solid tint (1.0) resolves to fully opaque elevated overlays.
         let flat_theme = base.with_glass_config(GlassConfig::flat());
@@ -188,10 +203,14 @@ fn test_elevated_glass_tier_balances_translucency_and_legibility_across_tints_an
         assert!(clamped.fill_bottom.a >= floor);
     }
 
-    // Dark elevated overlays apply a cool sky-lit top sheen over `bg_overlay`.
+    // Dark elevated overlays apply a subtle cool sky-lit top sheen over `bg_overlay`.
     let dark_elevated = resolve_glass_surface_style(GlassTier::Elevated, 0.0, None, &OrbitTheme::dark());
     assert!(dark_elevated.fill_top.r > dark_elevated.fill_bottom.r);
     assert!(dark_elevated.fill_top.b > dark_elevated.fill_bottom.b);
+
+    // Directional layered shadows cast mostly downward (top < side < bottom).
+    let (top, side, bottom) = directional_shadow_extents(16.0);
+    assert!(top < side && side < bottom);
 }
 
 #[test]

@@ -2303,7 +2303,7 @@ const API_GLASS: &[ApiSection] = &[
             ApiRow {
                 name: "GlassConfig::default()",
                 signature: "GlassConfig",
-                default_value: "tint: 0.35, shadows: 0.40, corners: 0.50",
+                default_value: "tint: 0.50, shadows: 0.50, corners: 0.50, border: Off",
                 description: "Balanced frosted glass configuration shared across all Orbit UI controls.",
             },
             ApiRow {

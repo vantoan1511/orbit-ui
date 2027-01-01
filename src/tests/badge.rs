@@ -48,7 +48,14 @@ fn test_resolve_badge_style_variants_soft_outline_inline() {
             } else {
                 assert_eq!(soft.bg_color, Some(shade.soft));
             }
-            assert_eq!(soft.border_color, Some(shade.border));
+            assert_eq!(soft.border_color, None);
+
+            let with_border = theme.with_glass_config(crate::theme::GlassConfig {
+                border: crate::theme::GlassBorderStyle::Normal,
+                ..theme.glass_config
+            });
+            let soft_bordered = resolve_badge_style(tone, BadgeVariant::Soft, &with_border);
+            assert_eq!(soft_bordered.border_color, Some(shade.border));
 
             let outline = resolve_badge_style(tone, BadgeVariant::Outline, &theme);
             assert_eq!(outline.dot_color, shade.solid);

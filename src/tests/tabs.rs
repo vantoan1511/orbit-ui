@@ -21,9 +21,19 @@ fn test_resolve_tab_style_active_inactive_disabled_across_variants() {
 
         let seg_active = resolve_tab_style(true, false, TabVariant::Segmented, &theme);
         assert!(seg_active.bg.a > 0.0 && seg_active.bg.a < 1.0);
-        assert_eq!(seg_active.border_color, Some(theme.control_border()));
+        assert_eq!(seg_active.border_color, None);
         assert_eq!(seg_active.fg, theme.text.primary);
         assert_eq!(seg_active.indicator_color, None);
+
+        let bordered = theme.with_glass_config(crate::theme::GlassConfig {
+            border: crate::theme::GlassBorderStyle::Normal,
+            ..theme.glass_config
+        });
+        let seg_active_bordered = resolve_tab_style(true, false, TabVariant::Segmented, &bordered);
+        assert_eq!(
+            seg_active_bordered.border_color,
+            Some(bordered.control_border())
+        );
 
         let seg_inactive = resolve_tab_style(false, false, TabVariant::Segmented, &theme);
         assert_eq!(seg_inactive.border_color, None);

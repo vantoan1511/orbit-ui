@@ -119,7 +119,7 @@ fn test_glass_config_adapts_button_badge_and_input_uniformly() {
     let clearer_btn = resolve_button_style(ButtonVariant::Secondary, false, false, &glass_clearer);
     assert!(glass_btn.bg.a > 0.0 && glass_btn.bg.a < 0.3);
     assert_eq!(glass_btn.border.a, 0.0);
-    assert!(clearer_btn.border.a > 0.2);
+    assert!(clearer_btn.border.a > 0.15);
 
     // Soft badge hides border when GlassBorderStyle::Off and restores it when Clearer.
     let glass_badge = resolve_badge_style(StatusTone::Info, BadgeVariant::Soft, &glass_off);

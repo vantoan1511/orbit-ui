@@ -1,7 +1,8 @@
 use gpui::{
     AnyElement, App, BorderStyle, Bounds, BoxShadow, Corners, Edges, Element, ElementId,
     GlobalElementId, Hsla, InspectorElementId, LayoutId, Pixels, Rgba, Window,
-    WindowBackgroundAppearance, linear_color_stop, linear_gradient, px, quad, transparent_black,
+    WindowBackgroundAppearance, linear_color_stop, linear_gradient, point, px, quad, size,
+    transparent_black,
 };
 
 use crate::motion::lerp;
@@ -63,10 +64,10 @@ impl GlassBackgroundMode {
 /// Outer rim visibility level for frosted glass surfaces.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum GlassBorderStyle {
-    /// Rimless smooth glass surfaces (specular top highlight remains subtle).
-    Off,
-    /// Balanced 1px translucent hairline rim.
+    /// Rimless smooth glass surfaces with clean, soft edges (default).
     #[default]
+    Off,
+    /// Subtle 1px translucent hairline rim.
     Normal,
     /// Higher-contrast luminous glass rim for crisp separation.
     Clearer,
@@ -75,23 +76,23 @@ pub enum GlassBorderStyle {
 /// User-tunable glass optics configuration applied across `GlassSurface` and `OrbitTheme`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GlassConfig {
-    /// How strongly the glass is coloured/frosted (`0.0..=1.0`, default `0.35`).
+    /// How strongly the glass is coloured/frosted (`0.0..=1.0`, default `0.50`).
     pub tint: f32,
-    /// Drop shadow depth & opacity multiplier (`0.0..=1.0`, default `0.40`).
+    /// Layered drop shadow depth & opacity multiplier (`0.0..=1.0`, default `0.50`).
     pub shadows: f32,
     /// Corner roundness scale (`0.0..=1.0`, default `0.50` = canonical `12px–16px`).
     pub round_corners: f32,
-    /// Outer glass rim visibility (`Off`, `Normal`, `Clearer`).
+    /// Outer glass rim visibility (`Off`, `Normal`, `Clearer`, default `Off`).
     pub border: GlassBorderStyle,
 }
 
 impl Default for GlassConfig {
     fn default() -> Self {
         Self {
-            tint: 0.35,
-            shadows: 0.40,
+            tint: 0.50,
+            shadows: 0.50,
             round_corners: 0.50,
-            border: GlassBorderStyle::Normal,
+            border: GlassBorderStyle::Off,
         }
     }
 }
@@ -220,8 +221,17 @@ pub fn compute_outer_shadow_rings(blur_px: f32, peak_alpha: f32) -> Vec<OuterSha
     rings
 }
 
-/// Paints a smooth outer-only elevation halo strictly outside `bounds` using GPUI's hollow-border
-/// quad fast-path so zero shadow pixels bleed through translucent glass fills.
+/// Computes asymmetric outer shadow edge extents `(top, side, bottom)` so elevation casts
+/// softly downward (layered lift) while leaving the interior bounds completely hollow.
+pub fn directional_shadow_extents(spread_px: f32) -> (f32, f32, f32) {
+    let top = (spread_px * 0.18).max(0.5);
+    let side = (spread_px * 0.52).max(0.75);
+    let bottom = (spread_px * 1.15).max(1.0);
+    (top, side, bottom)
+}
+
+/// Paints a smooth directional outer-only elevation shadow strictly outside `bounds` using GPUI's
+/// hollow-border quad fast-path so zero shadow pixels bleed through translucent glass fills.
 pub fn paint_outer_glass_shadow(
     window: &mut Window,
     bounds: Bounds<Pixels>,
@@ -241,16 +251,38 @@ pub fn paint_outer_glass_shadow(
 
     let base_radius = f32::from(radius).clamp(0.0, w.min(h) * 0.5);
     for ring in rings.into_iter().rev() {
-        let spread = px(ring.spread_px);
+        let (top_px, side_px, bottom_px) = directional_shadow_extents(ring.spread_px);
         let ring_color = Rgba {
             a: ring.alpha,
             ..shadow.color
         };
+        let outer_bounds = Bounds {
+            origin: point(
+                bounds.origin.x - px(side_px),
+                bounds.origin.y - px(top_px),
+            ),
+            size: size(
+                bounds.size.width + px(side_px * 2.0),
+                bounds.size.height + px(top_px + bottom_px),
+            ),
+        };
+        let top_r = px(base_radius + top_px.max(side_px));
+        let bottom_r = px(base_radius + bottom_px.max(side_px));
         window.paint_quad(quad(
-            bounds.dilate(spread),
-            Corners::all(px(base_radius + ring.spread_px)),
+            outer_bounds,
+            Corners {
+                top_left: top_r,
+                top_right: top_r,
+                bottom_right: bottom_r,
+                bottom_left: bottom_r,
+            },
             transparent_black(),
-            Edges::all(spread),
+            Edges {
+                top: px(top_px),
+                right: px(side_px),
+                bottom: px(bottom_px),
+                left: px(side_px),
+            },
             ring_color,
             BorderStyle::Solid,
         ));
@@ -353,18 +385,18 @@ pub const fn resolve_glass_tokens(is_dark: bool) -> GlassTokens {
     if is_dark {
         GlassTokens {
             window_tint: rgba_hex(0x131724, 0.58),
-            subtle_top: rgba_hex(0xffffff, 0.095),
-            subtle_bottom: rgba_hex(0xe8f0ff, 0.07),
-            floating_top: rgba_hex(0xffffff, 0.115),
-            floating_bottom: rgba_hex(0xe2ecff, 0.085),
-            elevated_top: rgba_hex(0xffffff, 0.145),
-            elevated_bottom: rgba_hex(0xdce8ff, 0.105),
-            border_rim: rgba_hex(0xffffff, 0.14),
-            border_rim_strong: rgba_hex(0xffffff, 0.24),
-            specular_top: rgba_hex(0xffffff, 0.26),
-            specular_inner: rgba_hex(0xffffff, 0.06),
-            shadow_contact: rgba_u8(0, 0, 0, 0.26),
-            shadow_ambient: rgba_u8(0, 0, 0, 0.34),
+            subtle_top: rgba_hex(0xffffff, 0.085),
+            subtle_bottom: rgba_hex(0xe8f0ff, 0.06),
+            floating_top: rgba_hex(0xffffff, 0.105),
+            floating_bottom: rgba_hex(0xe2ecff, 0.075),
+            elevated_top: rgba_hex(0xffffff, 0.135),
+            elevated_bottom: rgba_hex(0xdce8ff, 0.095),
+            border_rim: rgba_hex(0xffffff, 0.09),
+            border_rim_strong: rgba_hex(0xffffff, 0.16),
+            specular_top: rgba_hex(0xffffff, 0.12),
+            specular_inner: rgba_hex(0xffffff, 0.025),
+            shadow_contact: rgba_u8(0, 0, 0, 0.16),
+            shadow_ambient: rgba_u8(0, 0, 0, 0.22),
             ambient_glow_primary: rgba_hex(0x4c8dff, 0.16),
             ambient_glow_secondary: rgba_hex(0x9b6bff, 0.12),
         }
@@ -377,12 +409,12 @@ pub const fn resolve_glass_tokens(is_dark: bool) -> GlassTokens {
             floating_bottom: rgba_hex(0xf4f8ff, 0.56),
             elevated_top: rgba_hex(0xffffff, 0.84),
             elevated_bottom: rgba_hex(0xf0f5ff, 0.70),
-            border_rim: rgba_hex(0x0f172a, 0.10),
-            border_rim_strong: rgba_hex(0x0f172a, 0.18),
-            specular_top: rgba_hex(0xffffff, 0.90),
-            specular_inner: rgba_hex(0xffffff, 0.42),
-            shadow_contact: rgba_hex(0x0f172a, 0.07),
-            shadow_ambient: rgba_hex(0x0f172a, 0.12),
+            border_rim: rgba_hex(0x0f172a, 0.08),
+            border_rim_strong: rgba_hex(0x0f172a, 0.15),
+            specular_top: rgba_hex(0xffffff, 0.65),
+            specular_inner: rgba_hex(0xffffff, 0.24),
+            shadow_contact: rgba_hex(0x0f172a, 0.05),
+            shadow_ambient: rgba_hex(0x0f172a, 0.09),
             ambient_glow_primary: rgba_hex(0x4f8cff, 0.12),
             ambient_glow_secondary: rgba_hex(0x38bdf8, 0.10),
         }
@@ -493,25 +525,25 @@ pub fn resolve_glass_surface_style(
         ),
         GlassTier::Elevated => {
             let base = theme.surface.bg_overlay;
-            // Floating overlays (menus, popovers, selects, tooltips, dialogs, sheets, toasts)
-            // sit above sibling in-window text without per-element backdrop blur, so they use
-            // thicker smoked/frosted glass derived from `surface.bg_overlay` — translucent enough
-            // to transmit ambient backdrop glow while keeping foreground text crisp and legible.
-            let min_alpha = if theme.is_dark { 0.70 } else { 0.76 };
+            // GPUI composites within one OS window without per-element CSS backdrop-filter blur.
+            // Floating overlays (menus, popovers, selects, dialogs, sheets) therefore use high-
+            // density smoked frosted glass so sharp sibling text underneath never clashes, while a
+            // gentle vertical cool sheen preserves translucent glass depth rather than flat solid.
+            let min_alpha = if theme.is_dark { 0.90 } else { 0.92 };
             let base_alpha = if base.a < 1.0 {
-                base.a.clamp(min_alpha, 0.96)
+                base.a.clamp(min_alpha, 0.98)
             } else {
                 lerp(min_alpha + 0.02, 1.0, cfg.tint)
             };
-            let glass_spread = 0.035 * (1.0 - cfg.tint);
+            let glass_spread = 0.02 * (1.0 - cfg.tint);
             let (fill_top, fill_bottom) = if theme.is_dark {
                 let sheen_target = rgba_hex(0xdce8ff, 1.0);
-                let sheen_weight = 0.15 * (1.0 - 0.5 * cfg.tint);
+                let sheen_weight = 0.11 * (1.0 - 0.5 * cfg.tint);
                 let top = Rgba {
                     r: lerp(base.r, sheen_target.r, sheen_weight).clamp(0.0, 1.0),
                     g: lerp(base.g, sheen_target.g, sheen_weight).clamp(0.0, 1.0),
                     b: lerp(base.b, sheen_target.b, sheen_weight).clamp(0.0, 1.0),
-                    a: (base_alpha - glass_spread).clamp(0.68, 1.0),
+                    a: (base_alpha - glass_spread).clamp(min_alpha, 1.0),
                 };
                 let bottom = Rgba {
                     r: base.r,
@@ -523,18 +555,18 @@ pub fn resolve_glass_surface_style(
             } else {
                 let top_target = rgba_hex(0xffffff, 1.0);
                 let bottom_target = rgba_hex(0xe8f0ff, 1.0);
-                let cool_weight = 0.16 * (1.0 - cfg.tint);
+                let cool_weight = 0.12 * (1.0 - cfg.tint);
                 let top = Rgba {
-                    r: lerp(base.r, top_target.r, 0.45).clamp(0.0, 1.0),
-                    g: lerp(base.g, top_target.g, 0.45).clamp(0.0, 1.0),
-                    b: lerp(base.b, top_target.b, 0.45).clamp(0.0, 1.0),
+                    r: lerp(base.r, top_target.r, 0.40).clamp(0.0, 1.0),
+                    g: lerp(base.g, top_target.g, 0.40).clamp(0.0, 1.0),
+                    b: lerp(base.b, top_target.b, 0.40).clamp(0.0, 1.0),
                     a: (base_alpha + glass_spread).min(1.0),
                 };
                 let bottom = Rgba {
                     r: lerp(base.r, bottom_target.r, cool_weight).clamp(0.0, 1.0),
                     g: lerp(base.g, bottom_target.g, cool_weight).clamp(0.0, 1.0),
                     b: lerp(base.b, bottom_target.b, cool_weight).clamp(0.0, 1.0),
-                    a: (base_alpha - glass_spread).clamp(0.74, 1.0),
+                    a: (base_alpha - glass_spread).clamp(min_alpha, 1.0),
                 };
                 (top, bottom)
             };
@@ -543,7 +575,7 @@ pub fn resolve_glass_surface_style(
                 fill_bottom,
                 g.border_rim_strong,
                 px(18.0 * radius_scale),
-                22.0_f32,
+                20.0_f32,
                 1.05_f32,
             )
         }
@@ -587,7 +619,7 @@ pub fn resolve_glass_surface_style(
         GlassBorderStyle::Clearer => 1.45,
     };
 
-    let mut inset_shadows = Vec::with_capacity(2);
+    let mut inset_shadows = Vec::with_capacity(1);
     if specular_scale > 0.0 {
         let elevated_bevel = if tier == GlassTier::Elevated {
             1.0 - 0.6 * cfg.tint
@@ -597,13 +629,8 @@ pub fn resolve_glass_surface_style(
         let specular_top: Hsla = scale_alpha(
             boost_alpha(
                 g.specular_top,
-                0.12 * lift_clamped + 0.14 * elevated_bevel,
+                0.06 * lift_clamped + 0.06 * elevated_bevel,
             ),
-            specular_scale,
-        )
-        .into();
-        let specular_inner: Hsla = scale_alpha(
-            boost_alpha(g.specular_inner, 0.04 * elevated_bevel),
             specular_scale,
         )
         .into();
@@ -612,23 +639,17 @@ pub fn resolve_glass_surface_style(
                 .blur_radius(px(0.5))
                 .inset(),
         );
-        inset_shadows.push(
-            BoxShadow::new(px(0.0), px(0.0), specular_inner)
-                .blur_radius(px(8.0))
-                .spread_radius(px(0.5))
-                .inset(),
-        );
     }
 
-    // Outer-only halo shadow (0.0 -> None; 0.40 -> balanced elevation; 1.0 -> deep outer glow).
+    // Layered directional outer shadow (0.0 -> None; 0.50 -> airy floating lift; 1.0 -> deep lift).
     let outer_shadow = if cfg.shadows <= 0.001 {
         None
     } else {
-        let intensity = lerp(0.18, 1.55, cfg.shadows);
-        let lift_alpha = if theme.is_dark { 0.08 } else { 0.04 } * lift_clamped;
+        let intensity = lerp(0.16, 1.35, cfg.shadows);
+        let lift_alpha = if theme.is_dark { 0.05 } else { 0.03 } * lift_clamped;
         let peak_alpha =
-            (g.shadow_ambient.a * tier_shadow_scale * intensity + lift_alpha).clamp(0.0, 0.72);
-        let blur = px((base_blur + 7.0 * lift) * lerp(0.45, 1.75, cfg.shadows));
+            (g.shadow_ambient.a * tier_shadow_scale * intensity + lift_alpha).clamp(0.0, 0.42);
+        let blur = px((base_blur + 5.0 * lift) * lerp(0.45, 1.45, cfg.shadows));
         Some(GlassOuterShadow {
             color: Rgba {
                 a: peak_alpha,
