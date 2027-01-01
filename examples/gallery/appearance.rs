@@ -98,12 +98,7 @@ impl Default for AppearanceSettings {
         Self {
             theme_mode: ThemeMode::Dark,
             background: GlassBackgroundMode::Wallpaper,
-            glass: GlassConfig {
-                tint: 0.16,
-                shadows: 0.40,
-                round_corners: 0.50,
-                border: GlassBorderStyle::Normal,
-            },
+            glass: GlassConfig::default(),
             save_power: SavePowerMode::System,
             accent_index: 0,
             typeface: TypefaceOption::LikeWindows,

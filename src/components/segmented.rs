@@ -132,7 +132,7 @@ impl RenderOnce for SegmentedControl {
         let mut active_inset_shadows = Vec::new();
         if theme.glass_config.border != GlassBorderStyle::Off {
             let specular: Hsla =
-                rgba_hex(0xffffff, if theme.is_dark { 0.24 } else { 0.90 }).into();
+                rgba_hex(0xffffff, if theme.is_dark { 0.10 } else { 0.55 }).into();
             active_inset_shadows.push(
                 BoxShadow::new(px(0.0), px(1.0), specular)
                     .blur_radius(px(0.5))
@@ -142,16 +142,16 @@ impl RenderOnce for SegmentedControl {
         let active_outer_shadow = if theme.glass_config.sanitized().shadows > 0.01 {
             let s = theme.glass_config.sanitized().shadows;
             let peak_alpha = if theme.is_dark {
-                lerp(0.06, 0.24, s)
+                lerp(0.04, 0.16, s)
             } else {
-                lerp(0.03, 0.10, s)
+                lerp(0.02, 0.07, s)
             };
             Some(GlassOuterShadow {
                 color: gpui::Rgba {
                     a: peak_alpha,
                     ..theme.glass.shadow_ambient
                 },
-                blur: px(lerp(4.0, 12.0, s)),
+                blur: px(lerp(4.0, 10.0, s)),
             })
         } else {
             None
