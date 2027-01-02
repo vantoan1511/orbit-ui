@@ -42,6 +42,8 @@ fn test_orbit_ui_manifest_is_crates_io_publish_ready() {
         "license = \"MIT OR Apache-2.0\"",
         "exclude = [",
         "\".github/\"",
+        "gpui = { package = \"gpui-pre\", version = \"=0.3.14\" }",
+        "gpui_platform = { package = \"gpui-pre-platform\", version = \"=0.3.14\" }",
     ] {
         assert!(
             manifest.contains(required),
