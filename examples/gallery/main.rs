@@ -677,7 +677,7 @@ impl Render for GalleryView {
                     &self.sidebar_scroll,
                     Rc::clone(&callbacks.on_select_page),
                     on_clear_search,
-                    &theme,
+                    window,
                     cx,
                 ))
                 .child(render_appearance_panel(
@@ -748,7 +748,7 @@ impl Render for GalleryView {
                     &self.sidebar_scroll,
                     Rc::clone(&callbacks.on_select_page),
                     on_clear_search,
-                    &theme,
+                    window,
                     cx,
                 ))
                 .child(content_scroll_view)
@@ -1155,6 +1155,45 @@ mod tests {
         assert!(
             cx.debug_bounds("orbit-sheet-panel-1").is_none(),
             "dismissing sheet with MotionPreference::Off should unmount immediately"
+        );
+    }
+
+    #[gpui::test]
+    fn test_gallery_motion_page_renders_hover_highlight_demo_and_toc_in_sync(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(orbit_ui::init);
+        let (_view, cx) = cx.add_window_view(GalleryView::new);
+
+        assert!(
+            cx.debug_bounds("gallery-sidebar-inner").is_some(),
+            "gallery sidebar should be wrapped in HoverHighlightGroup container"
+        );
+
+        let Some(motion_nav) = cx.debug_bounds("gallery-nav-motion") else {
+            panic!("missing Motion & Springs sidebar item");
+        };
+        cx.simulate_click(motion_nav.center(), Modifiers::default());
+        cx.run_until_parked();
+
+        assert!(
+            cx.debug_bounds("gallery-motion-hover-list").is_some(),
+            "Motion page should render custom HoverHighlightGroup scrollable list demo"
+        );
+        assert!(
+            cx.debug_bounds("gallery-motion-command-list").is_some(),
+            "Motion page should render live CommandList demo"
+        );
+
+        let examples_toc = page_toc(PageId::Motion, PageTab::Examples);
+        assert!(
+            examples_toc.iter().any(|item| item.id == "hover-highlight"),
+            "TOC_MOTION_EXAMPLES must include hover-highlight section"
+        );
+        let api_toc = page_toc(PageId::Motion, PageTab::Api);
+        assert!(
+            api_toc.iter().any(|item| item.id == "hover-highlight-api"),
+            "TOC_MOTION_API must include hover-highlight-api section"
         );
     }
 }

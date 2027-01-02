@@ -9,6 +9,7 @@ use gpui::{
 
 use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::components::glass::GlassSurface;
+use crate::components::hover_highlight::HoverHighlightGroup;
 use crate::components::input::{
     Input, InputEvent, InputSize, InputState, NumberInput, NumberInputEvent, SearchInput,
     StepAction,
@@ -659,15 +660,20 @@ impl RenderOnce for SettingsLayout {
         let nav_active_border = theme.accent.accent;
         let nav_radius = theme.pill_radius();
 
-        let mut nav_list = div()
-            .id("orbit-settings-nav-list")
-            .flex_1()
-            .min_h(px(0.0))
-            .overflow_y_scroll()
-            .track_scroll(&nav_scroll)
-            .flex()
-            .flex_col()
-            .gap(px(4.0));
+        let nav_highlight = HoverHighlightGroup::use_keyed((self.id.clone(), "nav-hover"), window, cx)
+            .color(nav_hover_bg)
+            .radius(nav_radius)
+            .clear_on_leave(true);
+
+        let mut nav_inner = nav_highlight.container(
+            div()
+                .id("orbit-settings-nav-inner")
+                .debug_selector(|| "orbit-settings-nav-inner".to_string())
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(4.0)),
+        );
 
         let mut pages = self.pages;
         for (idx, page) in pages.iter_mut().enumerate() {
@@ -701,7 +707,7 @@ impl RenderOnce for SettingsLayout {
                         el.border_color(rgba_hex(0x000000, 0.0))
                             .font(theme.typography.ui_font(FontWeight::MEDIUM))
                             .text_color(theme.text.secondary)
-                            .hover(move |s| s.bg(nav_hover_bg).text_color(theme.text.primary))
+                            .hover(move |s| s.text_color(theme.text.primary))
                     })
                     .on_mouse_down(MouseButton::Left, |_, window, cx| {
                         window.prevent_default();
@@ -733,8 +739,16 @@ impl RenderOnce for SettingsLayout {
                 theme.typography.size_sm,
             );
 
-            nav_list = nav_list.child(nav_btn);
+            nav_inner = nav_inner.child(nav_highlight.track_item(idx as u64, nav_btn));
         }
+
+        let nav_list = div()
+            .id("orbit-settings-nav-list")
+            .flex_1()
+            .min_h(px(0.0))
+            .overflow_y_scroll()
+            .track_scroll(&nav_scroll)
+            .child(nav_inner);
 
         let sidebar_border = match theme.glass_config.border {
             GlassBorderStyle::Off => rgba_hex(0x000000, 0.0),

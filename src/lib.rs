@@ -32,6 +32,7 @@ pub use components::description_list::{DescriptionItem, DescriptionList};
 pub use components::empty_state::EmptyState;
 pub use components::form::{Form, FormField, field, v_form};
 pub use components::glass::GlassSurface;
+pub use components::hover_highlight::{HoverHighlightGroup, HoverHighlightGroupState};
 pub use components::input::{
     Input, InputClearHandler, InputEvent, InputSize, InputState, InputStyle, NumberInput,
     NumberInputEvent, SearchInput, StepAction, TextInputState, clear_input, create_input_state,
@@ -92,8 +93,9 @@ pub use components::text_view::{
 };
 pub use components::tooltip::{Tooltip, tooltip_view};
 pub use motion::{
-    MotionClock, MotionConfig, MotionPreference, MotionSpeed, OverlayPhase, OverlayTransition,
-    SpringCharacter, SpringConfig, SpringValue, lerp, lerp_rgba,
+    HoverHighlight, HoverHighlightPhase, HoverHighlightRect, MotionClock, MotionConfig,
+    MotionPreference, MotionSpeed, OverlayPhase, OverlayTransition, SpringCharacter, SpringConfig,
+    SpringValue, lerp, lerp_rgba,
 };
 pub use theme::{
     AccentTokens, BorderTokens, BorderWidthTokens, DEFAULT_UI_FONT_FAMILY, GlassBackgroundMode,

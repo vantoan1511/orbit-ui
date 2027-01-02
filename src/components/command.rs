@@ -6,6 +6,7 @@ use gpui::{
 };
 
 use crate::components::glass::GlassSurface;
+use crate::components::hover_highlight::{HoverHighlightGroup, HoverHighlightGroupState};
 use crate::components::input::{
     Input, InputEvent, InputSize, InputState, create_input_state, focus_input,
 };
@@ -30,6 +31,10 @@ pub struct CommandIndexPath {
 impl CommandIndexPath {
     pub const fn new(section: usize, row: usize) -> Self {
         Self { section, row }
+    }
+
+    const fn highlight_key(self) -> u64 {
+        ((self.section as u64) << 32) | (self.row as u64)
     }
 }
 
@@ -154,6 +159,7 @@ pub struct CommandState {
     matched: Vec<CommandIndexPath>,
     selected_match: usize,
     on_confirm: Option<CommandConfirmHandler>,
+    hover_highlight: Entity<HoverHighlightGroupState>,
     _search_sub: Subscription,
 }
 
@@ -186,8 +192,14 @@ impl CommandState {
             matched: Vec::new(),
             selected_match: 0,
             on_confirm: None,
+            hover_highlight: cx.new(|cx| HoverHighlightGroupState::new(cx)),
             _search_sub: search_sub,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn hover_highlight_state(&self) -> &Entity<HoverHighlightGroupState> {
+        &self.hover_highlight
     }
 
     /// Moves keyboard focus to the command list's embedded search input.
@@ -396,24 +408,33 @@ impl RenderOnce for CommandList {
         }
 
         let on_confirm_for_state = self.on_confirm.clone();
-        let (matched, selected_path) = self.state.update(cx, |state, cx| {
+        let (matched, selected_path, hover_highlight) = self.state.update(cx, |state, cx| {
             state.on_confirm = on_confirm_for_state;
             state.sync_catalog(catalog, cx);
-            (state.matched.clone(), state.selected_path())
+            (
+                state.matched.clone(),
+                state.selected_path(),
+                state.hover_highlight.clone(),
+            )
         });
 
-        let mut list = div()
-            .id((self.id.clone(), "results"))
-            .w_full()
-            .max_h(self.max_height)
-            .overflow_y_scroll()
-            .p(px(4.0))
-            .flex()
-            .flex_col()
-            .gap(px(2.0));
+        let highlight = HoverHighlightGroup::from_state(hover_highlight, window)
+            .color(theme.accent.selection)
+            .radius(theme.radius.control)
+            .clear_on_leave(false);
+        highlight.sync_target(selected_path.map(CommandIndexPath::highlight_key), cx);
+
+        let mut inner_list = highlight.container(
+            div()
+                .id((self.id.clone(), "results-inner"))
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(2.0)),
+        );
 
         if matched.is_empty() {
-            list = list.child(
+            inner_list = inner_list.child(
                 apply_text_step(div(), theme.typography.size_xs)
                     .px(px(10.0))
                     .py(px(16.0))
@@ -436,7 +457,7 @@ impl RenderOnce for CommandList {
                 }
 
                 if let Some(group_label) = group.label {
-                    list = list.child(
+                    inner_list = inner_list.child(
                         apply_text_step(div(), theme.typography.size_3xs)
                             .px(px(8.0))
                             .pt(px(6.0))
@@ -449,9 +470,6 @@ impl RenderOnce for CommandList {
 
                 for (row_idx, item) in matching_rows {
                     let path = CommandIndexPath::new(section_idx, row_idx);
-                    let is_selected = selected_path == Some(path);
-                    let hover_bg = theme.surface.bg_hover;
-                    let selected_bg = theme.accent.selection;
                     let hover_state = self.state.clone();
                     let on_confirm = self.on_confirm.clone();
 
@@ -466,35 +484,44 @@ impl RenderOnce for CommandList {
                             .into_any_element()
                     };
 
-                    list = list.child(
-                        div()
-                            .id(("orbit-command-item", section_idx * 10_000 + row_idx))
-                            .w_full()
-                            .px(px(8.0))
-                            .py(px(6.0))
-                            .rounded(theme.radius.control)
-                            .cursor_pointer()
-                            .when(is_selected, |el| el.bg(selected_bg))
-                            .hover(move |s| s.bg(hover_bg))
-                            .on_hover(move |hovered, _window, cx| {
-                                if *hovered {
-                                    hover_state.update(cx, |s, cx| s.set_selected_path(path, cx));
-                                }
-                            })
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                cx.stop_propagation();
-                            })
-                            .on_click(move |_, window, cx| {
-                                cx.stop_propagation();
-                                if let Some(cb) = &on_confirm {
-                                    cb(path, window, cx);
-                                }
-                            })
-                            .child(row_body),
-                    );
+                    let row = div()
+                        .id(("orbit-command-item", section_idx * 10_000 + row_idx))
+                        .w_full()
+                        .px(px(8.0))
+                        .py(px(6.0))
+                        .rounded(theme.radius.control)
+                        .cursor_pointer()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                            cx.stop_propagation();
+                        })
+                        .on_click(move |_, window, cx| {
+                            cx.stop_propagation();
+                            if let Some(cb) = &on_confirm {
+                                cb(path, window, cx);
+                            }
+                        })
+                        .child(row_body);
+
+                    inner_list = inner_list.child(highlight.track_item_with_hover(
+                        path.highlight_key(),
+                        row,
+                        move |hovered, _window, cx| {
+                            if *hovered {
+                                hover_state.update(cx, |s, cx| s.set_selected_path(path, cx));
+                            }
+                        },
+                    ));
                 }
             }
         }
+
+        let list = div()
+            .id((self.id.clone(), "results"))
+            .w_full()
+            .max_h(self.max_height)
+            .overflow_y_scroll()
+            .p(px(4.0))
+            .child(inner_list);
 
         let key_state = self.state.clone();
         let on_confirm_key = self.on_confirm.clone();

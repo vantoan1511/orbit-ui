@@ -5,6 +5,7 @@ use gpui::{
 };
 
 use crate::components::glass::GlassSurface;
+use crate::components::hover_highlight::{HoverHighlightGroup, HoverHighlightGroupState};
 use crate::components::input::{
     Input, InputEvent, InputSize, InputState, clear_input, create_input_state, focus_input,
     resolve_input_style,
@@ -31,6 +32,7 @@ pub struct SelectState {
     search_input: Entity<InputState>,
     focus_handle: FocusHandle,
     anchor_bounds: Option<Bounds<Pixels>>,
+    hover_highlight: Entity<HoverHighlightGroupState>,
     _search_sub: Subscription,
 }
 
@@ -69,8 +71,14 @@ impl SelectState {
             search_input,
             focus_handle: cx.focus_handle(),
             anchor_bounds: None,
+            hover_highlight: cx.new(|cx| HoverHighlightGroupState::new(cx)),
             _search_sub: search_sub,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn hover_highlight_state(&self) -> &Entity<HoverHighlightGroupState> {
+        &self.hover_highlight
     }
 
     /// Enables or disables the inline search filter box inside the dropdown.
@@ -159,7 +167,9 @@ impl SelectState {
         }
         self.open = true;
         if self.searchable {
-            clear_input(&self.search_input, window, cx);
+            if !self.search_input.read(cx).value().is_empty() {
+                clear_input(&self.search_input, window, cx);
+            }
             focus_input(&self.search_input, window, cx);
         } else {
             self.focus_handle.focus(window, cx);
@@ -179,7 +189,8 @@ impl SelectState {
         }
         self.open = false;
         self.highlighted_filtered = None;
-        if self.searchable {
+        self.hover_highlight.update(cx, |s, _cx| s.reset());
+        if self.searchable && !self.search_input.read(cx).value().is_empty() {
             clear_input(&self.search_input, window, cx);
         }
         cx.notify();
@@ -350,6 +361,7 @@ impl RenderOnce for Select {
             filtered,
             highlighted,
             items,
+            hover_highlight,
         ) = {
             let s = self.state.read(cx);
             (
@@ -363,6 +375,7 @@ impl RenderOnce for Select {
                 s.filtered_indices(cx),
                 s.highlighted_filtered,
                 s.items.clone(),
+                s.hover_highlight.clone(),
             )
         };
 
@@ -479,17 +492,26 @@ impl RenderOnce for Select {
                 .map(|b| b.size.width.max(px(180.0)))
                 .unwrap_or(px(220.0));
 
-            let mut list = div()
-                .id((self.id.clone(), "list"))
-                .w_full()
-                .max_h(px(SELECT_MAX_LIST_HEIGHT_PX))
-                .overflow_y_scroll()
-                .flex()
-                .flex_col()
-                .gap(px(2.0));
+            let active_highlight_key = highlighted
+                .and_then(|pos| filtered.get(pos).copied())
+                .map(|item_idx| item_idx as u64);
+            let highlight = HoverHighlightGroup::from_state(hover_highlight, window)
+                .color(theme.accent.selection)
+                .radius(theme.radius.control)
+                .clear_on_leave(false);
+            highlight.sync_target(active_highlight_key, cx);
+
+            let mut inner_list = highlight.container(
+                div()
+                    .id((self.id.clone(), "list-inner"))
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0)),
+            );
 
             if filtered.is_empty() {
-                list = list.child(
+                inner_list = inner_list.child(
                     apply_text_step(div(), theme.typography.size_xs)
                         .px(px(8.0))
                         .py(px(10.0))
@@ -502,69 +524,74 @@ impl RenderOnce for Select {
                         continue;
                     };
                     let is_selected = selected_index == Some(item_idx);
-                    let is_highlighted = highlighted == Some(filtered_pos);
-                    let hover_bg = theme.surface.bg_hover;
-                    let selected_bg = theme.accent.selection;
                     let select_state = self.state.clone();
                     let hover_state = self.state.clone();
 
-                    list = list.child(
-                        div()
-                            .id(("orbit-select-option", item_idx))
-                            .w_full()
-                            .px(px(8.0))
-                            .py(px(5.0))
-                            .rounded(theme.radius.control)
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(6.0))
-                            .cursor_pointer()
-                            .when(is_highlighted || is_selected, |el| el.bg(selected_bg))
-                            .hover(move |s| s.bg(hover_bg))
-                            .on_hover(move |hovered, _window, cx| {
-                                if *hovered {
-                                    hover_state.update(cx, |s, cx| {
-                                        if s.highlighted_filtered != Some(filtered_pos) {
-                                            s.highlighted_filtered = Some(filtered_pos);
-                                            cx.notify();
-                                        }
-                                    });
-                                }
-                            })
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                cx.stop_propagation();
-                            })
-                            .on_click(move |_, window, cx| {
-                                cx.stop_propagation();
-                                select_state.update(cx, |s, cx| {
-                                    s.confirm_index(item_idx, window, cx);
-                                });
-                            })
-                            .child(
+                    let row = div()
+                        .id(("orbit-select-option", item_idx))
+                        .w_full()
+                        .px(px(8.0))
+                        .py(px(5.0))
+                        .rounded(theme.radius.control)
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(6.0))
+                        .cursor_pointer()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                            cx.stop_propagation();
+                        })
+                        .on_click(move |_, window, cx| {
+                            cx.stop_propagation();
+                            select_state.update(cx, |s, cx| {
+                                s.confirm_index(item_idx, window, cx);
+                            });
+                        })
+                        .child(
+                            apply_text_step(div(), theme.typography.size_xs)
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .font(theme.typography.ui_font(if is_selected {
+                                    FontWeight::MEDIUM
+                                } else {
+                                    FontWeight::NORMAL
+                                }))
+                                .text_color(theme.text.primary)
+                                .child(label),
+                        )
+                        .when(is_selected, |el| {
+                            el.child(
                                 apply_text_step(div(), theme.typography.size_xs)
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .font(theme.typography.ui_font(if is_selected {
-                                        FontWeight::MEDIUM
-                                    } else {
-                                        FontWeight::NORMAL
-                                    }))
-                                    .text_color(theme.text.primary)
-                                    .child(label),
+                                    .text_color(theme.accent.accent)
+                                    .flex_shrink_0()
+                                    .child("✓"),
                             )
-                            .when(is_selected, |el| {
-                                el.child(
-                                    apply_text_step(div(), theme.typography.size_xs)
-                                        .text_color(theme.accent.accent)
-                                        .flex_shrink_0()
-                                        .child("✓"),
-                                )
-                            }),
-                    );
+                        });
+
+                    inner_list = inner_list.child(highlight.track_item_with_hover(
+                        item_idx as u64,
+                        row,
+                        move |hovered, _window, cx| {
+                            if *hovered {
+                                hover_state.update(cx, |s, cx| {
+                                    if s.highlighted_filtered != Some(filtered_pos) {
+                                        s.highlighted_filtered = Some(filtered_pos);
+                                        cx.notify();
+                                    }
+                                });
+                            }
+                        },
+                    ));
                 }
             }
+
+            let list = div()
+                .id((self.id.clone(), "list"))
+                .w_full()
+                .max_h(px(SELECT_MAX_LIST_HEIGHT_PX))
+                .overflow_y_scroll()
+                .child(inner_list);
 
             let panel_key_state = self.state.clone();
             let mut panel_content = div()
