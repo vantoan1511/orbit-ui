@@ -20,10 +20,10 @@ use gpui::{
 use orbit_ui::{
     AlertDialog, Button, ButtonVariant, Dialog, DialogFooter, GlassBackgroundMode, InputState,
     MotionClock, OrbitTheme, OverlayLayer, OverlayRoot, OverlayState, OverlayWindowExt,
-    SettingsField, SettingsGroup, SettingsItem, SettingsLayout, SettingsPage, SpringConfig,
-    SpringValue, ThemeMode, WallpaperBackdrop, clear_input, create_input_state, focus_input,
-    input_focus_handle, load_system_wallpaper_backdrop, resolve_glass_window_tint, rgb_hex,
-    wallpaper_viewport_rect_for_window,
+    SettingsField, SettingsGroup, SettingsItem, SettingsLayout, SettingsPage, Sheet, SheetSide,
+    SpringConfig, SpringValue, ThemeMode, WallpaperBackdrop, clear_input, create_input_state,
+    focus_input, input_focus_handle, load_system_wallpaper_backdrop, resolve_glass_window_tint,
+    rgb_hex, wallpaper_viewport_rect_for_window,
 };
 
 use crate::appearance::{
@@ -36,8 +36,8 @@ use crate::chrome::{
     render_sidebar, render_toc_rail, render_top_bar,
 };
 use crate::pages::{
-    BoolValueHandler, DemoStates, FloatValueHandler, PageCallbacks, PageContext,
-    StateActionHandler, TabIdHandler, render_page_sections,
+    BoolValueHandler, DemoStates, FloatValueHandler, MotionConfigHandler, PageCallbacks,
+    PageContext, StateActionHandler, TabIdHandler, render_page_sections,
 };
 use crate::snippets::{SnippetCopyHandler, SnippetToggleHandler};
 
@@ -89,7 +89,10 @@ impl GalleryView {
         }
 
         let wallpaper_backdrop = load_system_wallpaper_backdrop(cx);
-        let settings = AppearanceSettings::default();
+        let mut settings = AppearanceSettings::default();
+        if let Some(existing) = OrbitTheme::try_get(cx) {
+            settings.motion = existing.motion;
+        }
         let spring_cfg = settings.motion.resolve_spring();
 
         let initial_toc = page_toc(PageId::Overview, PageTab::Examples)
@@ -135,6 +138,7 @@ impl GalleryView {
         let theme = OrbitTheme::get(cx)
             .with_mode(self.settings.theme_mode, window.appearance())
             .with_glass_config(self.settings.glass)
+            .with_motion_config(self.settings.motion)
             .with_accent_hex(self.settings.effective_accent_hex(self.wallpaper_accent()))
             .with_ui_font_family(self.settings.typeface.font_family());
 
@@ -539,6 +543,36 @@ impl GalleryView {
                             )
                     });
                 })
+            },
+            on_open_sheet_right: Rc::new(|window, cx| {
+                window.open_sheet(cx, |sheet: Sheet, _window, _cx| {
+                    sheet
+                        .side(SheetSide::Right)
+                        .size(px(420.0))
+                        .title("Cluster Inspector (Right)")
+                        .child("Edge-flush right drawer animated by OrbitTheme.motion springs. Press Escape or click outside to animate out.")
+                });
+            }),
+            on_open_sheet_left: Rc::new(|window, cx| {
+                window.open_sheet(cx, |sheet: Sheet, _window, _cx| {
+                    sheet
+                        .side(SheetSide::Left)
+                        .size(px(380.0))
+                        .title("Navigation Drawer (Left)")
+                        .child("Edge-flush left drawer animated by OrbitTheme.motion springs. Re-open mid-exit to test smooth velocity reversal.")
+                });
+            }),
+            on_motion_config_change: {
+                let e = cx.entity().clone();
+                let handler: MotionConfigHandler = Rc::new(move |motion, window, cx| {
+                    e.update(cx, |this, cx| {
+                        this.settings.motion = motion;
+                        this.sync_spring_configs();
+                        this.sync_theme_and_window(window, cx);
+                        cx.notify();
+                    });
+                });
+                handler
             },
         }
     }
@@ -1059,5 +1093,68 @@ mod tests {
         cx.simulate_click(close.center(), Modifiers::default());
         cx.run_until_parked();
         assert!(cx.debug_bounds("orbit-dialog-close-1").is_none());
+    }
+
+    #[gpui::test]
+    fn test_gallery_overlays_page_motion_controls_sync_theme_and_open_sheet(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(orbit_ui::init);
+        let (_view, cx) = cx.add_window_view(GalleryView::new);
+
+        let Some(overlays_nav) = cx.debug_bounds("gallery-nav-overlays") else {
+            panic!("missing Overlays & Settings sidebar item");
+        };
+        cx.simulate_click(overlays_nav.center(), Modifiers::default());
+        cx.run_until_parked();
+
+        let Some(snappy_btn) = cx.debug_bounds("gallery-overlays-motion-speed-snappy") else {
+            panic!("missing Snappy motion speed segment");
+        };
+        cx.simulate_click(snappy_btn.center(), Modifiers::default());
+        cx.run_until_parked();
+        assert_eq!(
+            cx.read(|cx| OrbitTheme::get(cx).motion.speed),
+            orbit_ui::MotionSpeed::Snappy
+        );
+
+        let Some(calm_btn) = cx.debug_bounds("gallery-overlays-motion-char-calm") else {
+            panic!("missing Calm spring character segment");
+        };
+        cx.simulate_click(calm_btn.center(), Modifiers::default());
+        cx.run_until_parked();
+        assert_eq!(
+            cx.read(|cx| OrbitTheme::get(cx).motion.character),
+            orbit_ui::SpringCharacter::Calm
+        );
+
+        let Some(off_btn) = cx.debug_bounds("gallery-overlays-motion-anim-off") else {
+            panic!("missing Off animations preference segment");
+        };
+        cx.simulate_click(off_btn.center(), Modifiers::default());
+        cx.run_until_parked();
+        assert_eq!(
+            cx.read(|cx| OrbitTheme::get(cx).motion.animations),
+            orbit_ui::MotionPreference::Off
+        );
+
+        let Some(sheet_btn) = cx.debug_bounds("gallery-open-sheet-right") else {
+            panic!("missing Open Sheet (Right) trigger button");
+        };
+        cx.simulate_click(sheet_btn.center(), Modifiers::default());
+        cx.run_until_parked();
+        assert!(
+            cx.debug_bounds("orbit-sheet-panel-1").is_some(),
+            "clicking Open Sheet (Right) should mount orbit-sheet-panel-1"
+        );
+
+        cx.update(|window, cx| {
+            window.dismiss_active_overlay(cx);
+            let _ = window.draw(cx);
+        });
+        assert!(
+            cx.debug_bounds("orbit-sheet-panel-1").is_none(),
+            "dismissing sheet with MotionPreference::Off should unmount immediately"
+        );
     }
 }

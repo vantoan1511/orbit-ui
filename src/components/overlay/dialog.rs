@@ -1,8 +1,9 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, FontWeight, IntoElement, KeyDownEvent, MouseButton, ParentElement, Pixels,
-    Refineable, RenderOnce, StyleRefinement, Styled, Window, div, prelude::*, px,
+    AnyElement, App, FocusHandle, FontWeight, IntoElement, KeyDownEvent, MouseButton,
+    ParentElement, Pixels, Refineable, RenderOnce, StyleRefinement, Styled, Window, div,
+    prelude::*, px,
 };
 
 use crate::components::glass::GlassSurface;
@@ -467,7 +468,8 @@ pub(crate) fn render_dialog_layer(
     dialog: Dialog,
     dialog_id: u64,
     enter_progress: f32,
-    is_top: bool,
+    is_active: bool,
+    focus_handle: &FocusHandle,
     on_dismiss: DialogActionCallback,
     on_confirm: DialogActionCallback,
     window: &mut Window,
@@ -479,12 +481,12 @@ pub(crate) fn render_dialog_layer(
     let width = px(f32::from(dialog.width).min(max_width));
     let padding = dialog.padding.unwrap_or(px(20.0));
     let gap = dialog.gap.unwrap_or(px(12.0));
-    let progress = enter_progress.clamp(0.0, 1.0);
-    let offset_y = px((1.0 - progress) * 14.0);
+    let opacity = enter_progress.clamp(0.0, 1.0);
+    let offset_y = px((1.0 - enter_progress) * 14.0);
 
     let scrim_bg = if dialog.overlay {
         let mut c = resolve_overlay_scrim(theme);
-        c.a *= progress;
+        c.a *= opacity;
         c
     } else {
         rgba_hex(0x000000, 0.0)
@@ -531,21 +533,24 @@ pub(crate) fn render_dialog_layer(
                 .flex()
                 .items_center()
                 .justify_center()
-                .cursor_pointer()
                 .text_color(theme.text.secondary)
-                .hover(move |s| s.bg(close_hover))
-                .on_mouse_down(MouseButton::Left, |_, window, cx| {
-                    window.prevent_default();
-                    cx.stop_propagation();
-                })
-                .on_click(move |_, window, cx| {
-                    dismiss_btn(window, cx);
+                .when(is_active, |el| {
+                    el.cursor_pointer()
+                        .hover(move |s| s.bg(close_hover))
+                        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                        })
+                        .on_click(move |_, window, cx| {
+                            dismiss_btn(window, cx);
+                        })
                 })
                 .child("×"),
         );
     }
 
     let panel = GlassSurface::with_tier(GlassTier::Elevated)
+        .lift(opacity)
         .w(width)
         .overflow_hidden()
         .child(panel_inner);
@@ -553,15 +558,18 @@ pub(crate) fn render_dialog_layer(
     let mut panel_shell = div()
         .id(("orbit-dialog-panel", dialog_id))
         .debug_selector(move || format!("orbit-dialog-panel-{dialog_id}"))
+        .track_focus(focus_handle)
         .relative()
         .mt(offset_y)
-        .opacity(progress.max(0.01))
-        .on_mouse_down(MouseButton::Left, |_, _window, cx| {
-            cx.stop_propagation();
+        .opacity(opacity.max(0.01))
+        .when(is_active, |el| {
+            el.on_mouse_down(MouseButton::Left, |_, _window, cx| {
+                cx.stop_propagation();
+            })
         })
         .child(panel);
 
-    if is_top && dialog.keyboard {
+    if is_active && dialog.keyboard {
         let dismiss_action = Rc::clone(&on_dismiss);
         let confirm_action = Rc::clone(&on_confirm);
         let dismiss_key = Rc::clone(&on_dismiss);
@@ -616,11 +624,13 @@ pub(crate) fn render_dialog_layer(
             el.justify_start()
                 .pt(dialog.margin_top.unwrap_or(px(96.0)))
         })
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            cx.stop_propagation();
-            if is_top && dialog.overlay_closable {
-                on_dismiss(window, cx);
-            }
+        .when(is_active, |el| {
+            el.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                cx.stop_propagation();
+                if dialog.overlay_closable {
+                    on_dismiss(window, cx);
+                }
+            })
         });
 
     backdrop = backdrop.child(panel_shell);

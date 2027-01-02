@@ -1,8 +1,8 @@
 use gpui::TestAppContext;
 
 use super::{
-    MotionClock, MotionConfig, MotionPreference, MotionSpeed, SpringCharacter, SpringConfig,
-    SpringValue, lerp, lerp_rgba,
+    MotionClock, MotionConfig, MotionPreference, MotionSpeed, OverlayPhase, OverlayTransition,
+    SpringCharacter, SpringConfig, SpringValue, lerp, lerp_rgba,
 };
 use crate::theme::rgba_u8;
 
@@ -191,4 +191,154 @@ fn test_motion_config_resolves_springy_vs_calm_and_speed_tiers() {
     assert!(MotionPreference::Off.should_reduce(false));
     assert!(MotionPreference::System.should_reduce(true));
     assert!(!MotionPreference::System.should_reduce(false));
+}
+
+#[test]
+fn test_overlay_transition_enter_exit_and_duplicate_close_guard() {
+    let springy_normal = MotionConfig {
+        animations: MotionPreference::On,
+        character: SpringCharacter::Springy,
+        speed: MotionSpeed::Normal,
+    };
+    let mut transition = OverlayTransition::closed(springy_normal.resolve_spring());
+    assert_eq!(transition.phase(), OverlayPhase::Closed);
+    assert!(!transition.is_logical_open());
+    assert!(!transition.is_mounted());
+    assert!(!transition.close(springy_normal, false));
+
+    transition.open(springy_normal, false);
+    assert_eq!(transition.phase(), OverlayPhase::Entering);
+    assert!(transition.is_logical_open());
+    assert!(transition.is_mounted());
+
+    let mut enter_frames = 0;
+    while transition.advance(1.0 / 60.0, springy_normal, false) {
+        enter_frames += 1;
+        assert!(enter_frames < 300, "enter spring failed to settle");
+    }
+    assert_eq!(transition.phase(), OverlayPhase::Open);
+    assert_eq!(transition.progress(), 1.0);
+    assert!(transition.is_logical_open());
+
+    assert!(transition.close(springy_normal, false));
+    assert_eq!(transition.phase(), OverlayPhase::Exiting);
+    assert!(!transition.is_logical_open());
+    assert!(transition.is_mounted());
+    assert!(transition.is_exiting());
+
+    // Duplicate close while exiting must be blocked.
+    assert!(!transition.close(springy_normal, false));
+
+    let mut exit_frames = 0;
+    let mut min_exit_progress = 1.0_f32;
+    while transition.advance(1.0 / 60.0, springy_normal, false) {
+        exit_frames += 1;
+        min_exit_progress = min_exit_progress.min(transition.progress());
+        assert!(
+            transition.progress() >= -0.005,
+            "critically damped exit must not bounce visibly negative (got {})",
+            transition.progress()
+        );
+        assert!(exit_frames < 300, "exit spring failed to settle");
+    }
+    assert_eq!(transition.phase(), OverlayPhase::Closed);
+    assert_eq!(transition.progress(), 0.0);
+    assert!(!transition.is_mounted());
+    assert!(min_exit_progress >= -0.005);
+
+    // MotionSpeed::Snappy must settle faster than MotionSpeed::Relaxed.
+    let relaxed = MotionConfig {
+        animations: MotionPreference::On,
+        character: SpringCharacter::Calm,
+        speed: MotionSpeed::Relaxed,
+    };
+    let snappy = MotionConfig {
+        animations: MotionPreference::On,
+        character: SpringCharacter::Calm,
+        speed: MotionSpeed::Snappy,
+    };
+
+    let mut t_relaxed = OverlayTransition::opening(relaxed, false);
+    let mut relaxed_frames = 0;
+    while t_relaxed.advance(1.0 / 60.0, relaxed, false) {
+        relaxed_frames += 1;
+    }
+
+    let mut t_snappy = OverlayTransition::opening(snappy, false);
+    let mut snappy_frames = 0;
+    while t_snappy.advance(1.0 / 60.0, snappy, false) {
+        snappy_frames += 1;
+    }
+    assert!(
+        snappy_frames < relaxed_frames,
+        "snappy ({snappy_frames}) should settle faster than relaxed ({relaxed_frames})"
+    );
+}
+
+#[test]
+fn test_overlay_transition_mid_exit_reopen_preserves_momentum_without_jump() {
+    let motion = MotionConfig {
+        animations: MotionPreference::On,
+        character: SpringCharacter::Springy,
+        speed: MotionSpeed::Normal,
+    };
+    let mut transition = OverlayTransition::opening(motion, false);
+    while transition.advance(1.0 / 60.0, motion, false) {}
+    assert_eq!(transition.phase(), OverlayPhase::Open);
+
+    assert!(transition.close(motion, false));
+    // Advance into the middle of the exit curve.
+    for _ in 0..4 {
+        transition.advance(1.0 / 60.0, motion, false);
+    }
+    let mid_progress = transition.progress();
+    let mid_velocity = transition.velocity();
+    assert!(
+        mid_progress > 0.2 && mid_progress < 0.85,
+        "expected mid-exit progress, got {mid_progress}"
+    );
+    assert!(mid_velocity < 0.0, "expected negative exit velocity");
+
+    // Re-open mid-exit: position & velocity must remain continuous with zero jump.
+    transition.open(motion, false);
+    assert_eq!(transition.phase(), OverlayPhase::Entering);
+    assert!(transition.is_logical_open());
+    assert_eq!(transition.progress(), mid_progress);
+    assert_eq!(transition.velocity(), mid_velocity);
+
+    let mut frames = 0;
+    while transition.advance(1.0 / 60.0, motion, false) {
+        frames += 1;
+        assert!(frames < 300);
+    }
+    assert_eq!(transition.phase(), OverlayPhase::Open);
+    assert_eq!(transition.progress(), 1.0);
+}
+
+#[test]
+fn test_overlay_transition_reduced_motion_snaps_immediately() {
+    let off = MotionConfig {
+        animations: MotionPreference::Off,
+        character: SpringCharacter::Springy,
+        speed: MotionSpeed::Relaxed,
+    };
+    let mut t_off = OverlayTransition::closed(off.resolve_spring());
+    t_off.open(off, false);
+    assert_eq!(t_off.phase(), OverlayPhase::Open);
+    assert_eq!(t_off.progress(), 1.0);
+    assert!(t_off.close(off, false));
+    assert_eq!(t_off.phase(), OverlayPhase::Closed);
+    assert_eq!(t_off.progress(), 0.0);
+
+    let system = MotionConfig {
+        animations: MotionPreference::System,
+        character: SpringCharacter::Springy,
+        speed: MotionSpeed::Relaxed,
+    };
+    let mut t_sys = OverlayTransition::opening(system, true);
+    assert_eq!(t_sys.phase(), OverlayPhase::Open);
+    assert_eq!(t_sys.progress(), 1.0);
+    assert!(t_sys.close(system, true));
+    assert_eq!(t_sys.phase(), OverlayPhase::Closed);
+    assert_eq!(t_sys.progress(), 0.0);
 }

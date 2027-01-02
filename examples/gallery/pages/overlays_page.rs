@@ -3,7 +3,8 @@ use std::rc::Rc;
 use gpui::{AnyElement, FontWeight, SharedString, div, prelude::*, px};
 use orbit_ui::{
     Badge, BadgeSize, Button, ButtonSize, ButtonVariant, DropdownMenu, GlassSurface, GlassTier,
-    MenuItem, Popover, Select, StatusDot, StatusTone, apply_text_step,
+    MenuItem, MotionPreference, MotionSpeed, Popover, SegmentOption, SegmentedControl, Select,
+    SpringCharacter, StatusDot, StatusTone, apply_text_step,
 };
 
 use crate::pages::PageContext;
@@ -14,6 +15,100 @@ pub fn render_overlays(pctx: &PageContext<'_>) -> Vec<AnyElement> {
     let on_open_dialog = Rc::clone(&pctx.callbacks.on_open_dialog);
     let on_open_alert = Rc::clone(&pctx.callbacks.on_open_alert_dialog);
     let on_open_settings = Rc::clone(&pctx.callbacks.on_open_settings_modal);
+    let on_open_sheet_right = Rc::clone(&pctx.callbacks.on_open_sheet_right);
+    let on_open_sheet_left = Rc::clone(&pctx.callbacks.on_open_sheet_left);
+    let motion = theme.motion;
+
+    let anim_id = match motion.animations {
+        MotionPreference::System => "system",
+        MotionPreference::On => "on",
+        MotionPreference::Off => "off",
+    };
+    let char_id = match motion.character {
+        SpringCharacter::Springy => "springy",
+        SpringCharacter::Calm => "calm",
+    };
+    let speed_id = match motion.speed {
+        MotionSpeed::Relaxed => "relaxed",
+        MotionSpeed::Normal => "normal",
+        MotionSpeed::Snappy => "snappy",
+    };
+
+    let on_anim_change = Rc::clone(&pctx.callbacks.on_motion_config_change);
+    let on_char_change = Rc::clone(&pctx.callbacks.on_motion_config_change);
+    let on_speed_change = Rc::clone(&pctx.callbacks.on_motion_config_change);
+
+    let motion_strip = div()
+        .w_full()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(theme.spacing.sm)
+        .child(
+            apply_text_step(div(), theme.typography.size_xs)
+                .font(theme.typography.ui_font(FontWeight::MEDIUM))
+                .text_color(theme.text.secondary)
+                .child("Motion:"),
+        )
+        .child(
+            SegmentedControl::new(
+                "gallery-overlays-motion-anim",
+                anim_id,
+                [
+                    SegmentOption::new("system", "System"),
+                    SegmentOption::new("on", "On"),
+                    SegmentOption::new("off", "Off"),
+                ],
+            )
+            .on_select(move |id: &SharedString, window, cx| {
+                let mut next = motion;
+                next.animations = match id.as_ref() {
+                    "on" => MotionPreference::On,
+                    "off" => MotionPreference::Off,
+                    _ => MotionPreference::System,
+                };
+                on_anim_change(next, window, cx);
+            }),
+        )
+        .child(
+            SegmentedControl::new(
+                "gallery-overlays-motion-char",
+                char_id,
+                [
+                    SegmentOption::new("springy", "Springy"),
+                    SegmentOption::new("calm", "Calm"),
+                ],
+            )
+            .on_select(move |id: &SharedString, window, cx| {
+                let mut next = motion;
+                next.character = match id.as_ref() {
+                    "calm" => SpringCharacter::Calm,
+                    _ => SpringCharacter::Springy,
+                };
+                on_char_change(next, window, cx);
+            }),
+        )
+        .child(
+            SegmentedControl::new(
+                "gallery-overlays-motion-speed",
+                speed_id,
+                [
+                    SegmentOption::new("relaxed", "Relaxed"),
+                    SegmentOption::new("normal", "Normal"),
+                    SegmentOption::new("snappy", "Snappy"),
+                ],
+            )
+            .on_select(move |id: &SharedString, window, cx| {
+                let mut next = motion;
+                next.speed = match id.as_ref() {
+                    "relaxed" => MotionSpeed::Relaxed,
+                    "snappy" => MotionSpeed::Snappy,
+                    _ => MotionSpeed::Normal,
+                };
+                on_speed_change(next, window, cx);
+            }),
+        );
 
     let hero = div()
         .w_full()
@@ -46,8 +141,27 @@ pub fn render_overlays(pctx: &PageContext<'_>) -> Vec<AnyElement> {
                                 .variant(ButtonVariant::Secondary)
                                 .on_click(move |_, window, cx| on_open_settings(window, cx)),
                         ),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "gallery-open-sheet-right".to_string())
+                        .child(
+                            Button::new("gallery-open-sheet-right", "Open Sheet (Right)")
+                                .variant(ButtonVariant::Secondary)
+                                .on_click(move |_, window, cx| on_open_sheet_right(window, cx)),
+                        ),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "gallery-open-sheet-left".to_string())
+                        .child(
+                            Button::new("gallery-open-sheet-left", "Open Sheet (Left)")
+                                .variant(ButtonVariant::Secondary)
+                                .on_click(move |_, window, cx| on_open_sheet_left(window, cx)),
+                        ),
                 ),
         )
+        .child(motion_strip)
         .child(render_dense_backdrop_preview(theme))
         .into_any_element();
 
@@ -150,7 +264,7 @@ pub fn render_overlays(pctx: &PageContext<'_>) -> Vec<AnyElement> {
     vec![
         pctx.showcase_card(
             "overlays-hero",
-            "window.open_dialog(cx, |dialog, _window, _cx| {\n    dialog\n        .centered()\n        .width(px(820.0))\n        .p_0()\n        .child(SettingsLayout::new(\"settings\").in_closable_dialog(true).pages(pages))\n});",
+            "// Dialog, AlertDialog, and Sheet animate with OrbitTheme.motion springs\nwindow.open_dialog(cx, |dialog, _window, _cx| {\n    dialog.centered().width(px(460.0)).title(\"Dialog\").child(\"Spring enter/exit\")\n});\nwindow.open_sheet(cx, |sheet, _window, _cx| {\n    sheet.side(SheetSide::Right).title(\"Inspector\").child(\"Edge-flush slide\")\n});",
             hero,
         ),
         render_usage_section(

@@ -530,3 +530,348 @@ fn test_settings_layout_in_closable_dialog_aligns_reset_and_close_without_overla
         f32::from(close.left())
     );
 }
+
+struct FocusableHost {
+    focus_handle: gpui::FocusHandle,
+}
+
+impl Render for FocusableHost {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("focusable-host")
+            .track_focus(&self.focus_handle)
+            .size_full()
+            .child("Focusable Host")
+    }
+}
+
+#[gpui::test]
+fn test_overlay_root_dialog_spring_exit_blocks_duplicate_dismiss_and_restores_focus(
+    cx: &mut TestAppContext,
+) {
+    cx.update(|cx| {
+        crate::init(cx);
+        let theme = OrbitTheme::dark().with_motion_config(crate::MotionConfig {
+            animations: MotionPreference::On,
+            character: crate::SpringCharacter::Springy,
+            speed: crate::MotionSpeed::Snappy,
+        });
+        crate::set_theme(theme, cx);
+    });
+
+    let host_focus_cell: Rc<std::cell::RefCell<Option<gpui::FocusHandle>>> =
+        Rc::new(std::cell::RefCell::new(None));
+    let host_focus_init = Rc::clone(&host_focus_cell);
+    let (_root, visual_cx) = cx.add_window_view(|window, cx| {
+        let inner = cx.new(|cx| {
+            let fh = cx.focus_handle();
+            *host_focus_init.borrow_mut() = Some(fh.clone());
+            FocusableHost { focus_handle: fh }
+        });
+        OverlayRoot::new(inner, window, cx)
+    });
+
+    let Some(host_focus) = host_focus_cell.borrow().clone() else {
+        panic!("expected host focus handle");
+    };
+
+    let cancel_count = Rc::new(Cell::new(0usize));
+    let close_count = Rc::new(Cell::new(0usize));
+    let cancel_cb = Rc::clone(&cancel_count);
+    let close_cb = Rc::clone(&close_count);
+
+    visual_cx.update(|window, cx| {
+        window.focus(&host_focus, cx);
+        let _ = window.draw(cx);
+        assert!(host_focus.is_focused(window));
+
+        window.open_dialog(cx, move |dialog: Dialog, _window, _cx| {
+            let cancel = Rc::clone(&cancel_cb);
+            let close = Rc::clone(&close_cb);
+            dialog
+                .centered()
+                .width(px(420.0))
+                .title("Animated Dialog")
+                .child("Body")
+                .on_cancel(move |_, _, _| {
+                    cancel.set(cancel.get() + 1);
+                    true
+                })
+                .on_close(move |_, _, _| {
+                    close.set(close.get() + 1);
+                })
+        });
+        assert!(window.has_active_dialog(cx));
+        assert!(
+            !host_focus.is_focused(window),
+            "opening dialog should move focus away from host"
+        );
+    });
+
+    // Advance frames so the enter spring settles to Open.
+    for _ in 0..80 {
+        visual_cx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(visual_cx.debug_bounds("orbit-dialog-panel-1").is_some());
+
+    // Dismiss once: enters Exiting immediately, logical open becomes false, on_cancel runs once,
+    // on_close has NOT fired yet, and panel remains mounted during exit.
+    visual_cx.update(|window, cx| {
+        window.dismiss_active_overlay(cx);
+        assert!(!window.has_active_dialog(cx));
+        assert_eq!(cancel_count.get(), 1);
+        assert_eq!(close_count.get(), 0);
+        let _ = window.draw(cx);
+    });
+    assert!(
+        visual_cx.debug_bounds("orbit-dialog-panel-1").is_some(),
+        "dialog panel should remain mounted while animating out"
+    );
+
+    // Duplicate dismiss triggers (Escape / close button click) during exit must be blocked.
+    visual_cx.update(|window, cx| {
+        window.dismiss_active_overlay(cx);
+        window.dispatch_action(Box::new(CancelOverlay), cx);
+    });
+    if let Some(close_bounds) = visual_cx.debug_bounds("orbit-dialog-close-1") {
+        visual_cx.simulate_click(close_bounds.center(), gpui::Modifiers::default());
+        visual_cx.run_until_parked();
+    }
+    assert_eq!(cancel_count.get(), 1);
+    assert_eq!(close_count.get(), 0);
+
+    // Advance frames until exit completes and dialog unmounts.
+    for _ in 0..120 {
+        visual_cx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        if visual_cx.debug_bounds("orbit-dialog-panel-1").is_none() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+
+    assert!(
+        visual_cx.debug_bounds("orbit-dialog-panel-1").is_none(),
+        "dialog panel should unmount once exit spring settles"
+    );
+    assert_eq!(close_count.get(), 1, "on_close should fire once on unmount");
+    visual_cx.update(|window, _cx| {
+        assert!(
+            host_focus.is_focused(window),
+            "prior host focus should be restored on unmount"
+        );
+    });
+}
+
+#[gpui::test]
+fn test_overlay_root_dialog_mid_exit_reopen_reverses_without_spurious_close(
+    cx: &mut TestAppContext,
+) {
+    cx.update(|cx| {
+        crate::init(cx);
+        let theme = OrbitTheme::dark().with_motion_config(crate::MotionConfig {
+            animations: MotionPreference::On,
+            character: crate::SpringCharacter::Springy,
+            speed: crate::MotionSpeed::Normal,
+        });
+        crate::set_theme(theme, cx);
+    });
+
+    let (_root, visual_cx) = cx.add_window_view(|window, cx| {
+        let inner = cx.new(|_| BlankHost);
+        OverlayRoot::new(inner, window, cx)
+    });
+
+    let first_close_count = Rc::new(Cell::new(0usize));
+    let first_close_cb = Rc::clone(&first_close_count);
+
+    visual_cx.update(|window, cx| {
+        window.open_dialog(cx, move |dialog: Dialog, _window, _cx| {
+            let c = Rc::clone(&first_close_cb);
+            dialog
+                .title("First")
+                .child("Body 1")
+                .on_close(move |_, _, _| c.set(c.get() + 1))
+        });
+    });
+    for _ in 0..40 {
+        visual_cx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        std::thread::sleep(Duration::from_millis(2));
+    }
+
+    // Begin exit, then immediately re-open mid-exit.
+    visual_cx.update(|window, cx| {
+        window.dismiss_active_overlay(cx);
+        assert!(!window.has_active_dialog(cx));
+        let _ = window.draw(cx);
+
+        window.open_dialog(cx, |dialog: Dialog, _window, _cx| {
+            dialog.title("Reopened").child("Body 2")
+        });
+        assert!(window.has_active_dialog(cx));
+        let _ = window.draw(cx);
+    });
+
+    // Advance frames and confirm the interrupted close never fires on_close and dialog stays open.
+    for _ in 0..60 {
+        visual_cx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    visual_cx.update(|window, cx| {
+        assert!(window.has_active_dialog(cx));
+        assert_eq!(first_close_count.get(), 0);
+    });
+    assert!(visual_cx.debug_bounds("orbit-dialog-panel-1").is_some());
+}
+
+#[gpui::test]
+fn test_overlay_root_sheet_spring_exit_mid_exit_reopen_and_system_reduce_motion(
+    cx: &mut TestAppContext,
+) {
+    cx.update(|cx| {
+        crate::init(cx);
+        let theme = OrbitTheme::dark().with_motion_config(crate::MotionConfig {
+            animations: MotionPreference::On,
+            character: crate::SpringCharacter::Calm,
+            speed: crate::MotionSpeed::Snappy,
+        });
+        crate::set_theme(theme, cx);
+    });
+
+    let host_focus_cell: Rc<std::cell::RefCell<Option<gpui::FocusHandle>>> =
+        Rc::new(std::cell::RefCell::new(None));
+    let host_focus_init = Rc::clone(&host_focus_cell);
+    let (_root, visual_cx) = cx.add_window_view(|window, cx| {
+        let inner = cx.new(|cx| {
+            let fh = cx.focus_handle();
+            *host_focus_init.borrow_mut() = Some(fh.clone());
+            FocusableHost { focus_handle: fh }
+        });
+        OverlayRoot::new(inner, window, cx)
+    });
+
+    let Some(host_focus) = host_focus_cell.borrow().clone() else {
+        panic!("expected host focus handle");
+    };
+
+    let close_count = Rc::new(Cell::new(0usize));
+    let close_cb = Rc::clone(&close_count);
+
+    visual_cx.update(|window, cx| {
+        window.focus(&host_focus, cx);
+        let _ = window.draw(cx);
+        window.open_sheet(cx, move |sheet: Sheet, _window, _cx| {
+            let c = Rc::clone(&close_cb);
+            sheet
+                .title("Inspector")
+                .child("Sheet body")
+                .on_close(move |_, _, _| c.set(c.get() + 1))
+        });
+        assert!(window.has_active_sheet(cx));
+    });
+
+    for _ in 0..40 {
+        visual_cx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        std::thread::sleep(Duration::from_millis(2));
+    }
+
+    // Dismiss into exit, then re-open mid-exit.
+    visual_cx.update(|window, cx| {
+        window.dismiss_active_overlay(cx);
+        assert!(!window.has_active_sheet(cx));
+        let _ = window.draw(cx);
+    });
+    assert!(visual_cx.debug_bounds("orbit-sheet-panel-1").is_some());
+
+    visual_cx.update(|window, cx| {
+        let c2 = Rc::clone(&close_count);
+        window.open_sheet(cx, move |sheet: Sheet, _window, _cx| {
+            let c = Rc::clone(&c2);
+            sheet
+                .title("Inspector Reopened")
+                .child("Reopened body")
+                .on_close(move |_, _, _| c.set(c.get() + 1))
+        });
+        assert!(window.has_active_sheet(cx));
+        let _ = window.draw(cx);
+    });
+
+    // Now switch to MotionPreference::System + OS reduce_motion = true and dismiss: must snap immediately.
+    visual_cx.update(|window, cx| {
+        cx.set_reduce_motion(true);
+        let theme = OrbitTheme::get(cx).with_motion_config(crate::MotionConfig {
+            animations: MotionPreference::System,
+            character: crate::SpringCharacter::Springy,
+            speed: crate::MotionSpeed::Relaxed,
+        });
+        crate::set_theme(theme, cx);
+
+        window.dismiss_active_overlay(cx);
+        assert!(!window.has_active_sheet(cx));
+        assert_eq!(close_count.get(), 1);
+        assert!(
+            host_focus.is_focused(window),
+            "reduced motion sheet dismiss should immediately restore host focus"
+        );
+        let _ = window.draw(cx);
+    });
+    assert!(visual_cx.debug_bounds("orbit-sheet-panel-1").is_none());
+}
+
+#[gpui::test]
+fn test_overlay_root_close_all_dialogs_restores_original_host_focus_in_lifo_order(
+    cx: &mut TestAppContext,
+) {
+    cx.update(|cx| {
+        crate::init(cx);
+        let theme = OrbitTheme::dark().with_motion_config(crate::MotionConfig {
+            animations: MotionPreference::Off,
+            character: crate::SpringCharacter::Calm,
+            speed: crate::MotionSpeed::Snappy,
+        });
+        crate::set_theme(theme, cx);
+    });
+
+    let host_focus_cell: Rc<std::cell::RefCell<Option<gpui::FocusHandle>>> =
+        Rc::new(std::cell::RefCell::new(None));
+    let host_focus_init = Rc::clone(&host_focus_cell);
+    let (_root, visual_cx) = cx.add_window_view(|window, cx| {
+        let inner = cx.new(|cx| {
+            let fh = cx.focus_handle();
+            *host_focus_init.borrow_mut() = Some(fh.clone());
+            FocusableHost { focus_handle: fh }
+        });
+        OverlayRoot::new(inner, window, cx)
+    });
+
+    let Some(host_focus) = host_focus_cell.borrow().clone() else {
+        panic!("expected host focus handle");
+    };
+
+    visual_cx.update(|window, cx| {
+        window.focus(&host_focus, cx);
+        let _ = window.draw(cx);
+        assert!(host_focus.is_focused(window));
+
+        window.open_dialog(cx, |d: Dialog, _, _| d.title("Dialog 1").child("First"));
+        window.open_dialog(cx, |d: Dialog, _, _| d.title("Dialog 2").child("Second"));
+        assert!(!host_focus.is_focused(window));
+
+        window.close_all_dialogs(cx);
+        assert!(!window.has_active_dialog(cx));
+        assert!(
+            host_focus.is_focused(window),
+            "closing stacked dialogs must unwind focus in LIFO order back to host"
+        );
+    });
+}

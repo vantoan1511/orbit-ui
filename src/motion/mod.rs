@@ -254,6 +254,182 @@ impl MotionConfig {
         let damping = 2.0 * damping_ratio * stiffness.sqrt();
         SpringConfig::new(stiffness, damping)
     }
+
+    /// Resolves a critically damped exit spring matching `self.speed` so exiting overlays
+    /// fade out cleanly without oscillating back into visibility under `SpringCharacter::Springy`.
+    pub fn resolve_exit_spring(self) -> SpringConfig {
+        let stiffness = match self.speed {
+            MotionSpeed::Relaxed => 200.0_f32,
+            MotionSpeed::Normal => 340.0_f32,
+            MotionSpeed::Snappy => 520.0_f32,
+        };
+        let damping = 2.0 * 1.04_f32 * stiffness.sqrt();
+        SpringConfig::new(stiffness, damping)
+    }
+}
+
+/// Lifecycle phase for an animated overlay surface (`Dialog`, `AlertDialog`, `Sheet`, `Popover`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum OverlayPhase {
+    #[default]
+    Closed,
+    Entering,
+    Open,
+    Exiting,
+}
+
+/// Interruptible spring-backed enter/exit state machine for overlays.
+///
+/// Tracks `Closed → Entering → Open → Exiting → Closed`, blocks duplicate close triggers
+/// while exiting, preserves velocity across mid-exit re-open interruptions, and snaps
+/// cleanly when reduced motion is active.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OverlayTransition {
+    phase: OverlayPhase,
+    spring: SpringValue,
+}
+
+impl OverlayTransition {
+    /// Creates a settled closed transition initialized at `0.0`.
+    pub const fn closed(config: SpringConfig) -> Self {
+        Self {
+            phase: OverlayPhase::Closed,
+            spring: SpringValue::new(0.0, config),
+        }
+    }
+
+    /// Creates a transition that immediately begins opening under `motion` and `os_reduce_motion`.
+    pub fn opening(motion: MotionConfig, os_reduce_motion: bool) -> Self {
+        let mut transition = Self::closed(motion.resolve_spring());
+        transition.open(motion, os_reduce_motion);
+        transition
+    }
+
+    pub const fn phase(&self) -> OverlayPhase {
+        self.phase
+    }
+
+    pub const fn progress(&self) -> f32 {
+        self.spring.value()
+    }
+
+    pub const fn velocity(&self) -> f32 {
+        self.spring.velocity()
+    }
+
+    pub const fn is_logical_open(&self) -> bool {
+        matches!(self.phase, OverlayPhase::Entering | OverlayPhase::Open)
+    }
+
+    pub const fn is_mounted(&self) -> bool {
+        !matches!(self.phase, OverlayPhase::Closed)
+    }
+
+    pub const fn is_exiting(&self) -> bool {
+        matches!(self.phase, OverlayPhase::Exiting)
+    }
+
+    pub fn spring_mut(&mut self) -> &mut SpringValue {
+        &mut self.spring
+    }
+
+    /// Updates the underlying spring parameters to match `motion` for the active phase.
+    pub fn sync_config(&mut self, motion: MotionConfig) {
+        let config = if self.phase == OverlayPhase::Exiting {
+            motion.resolve_exit_spring()
+        } else {
+            motion.resolve_spring()
+        };
+        self.spring.set_config(config);
+    }
+
+    /// Transitions to `Entering` (or `Open` immediately when reduced motion is active).
+    /// When called during `Exiting`, preserves current position and velocity for smooth reversal.
+    pub fn open(&mut self, motion: MotionConfig, os_reduce_motion: bool) {
+        if motion.animations.should_reduce(os_reduce_motion) {
+            self.spring.set_config(motion.resolve_spring());
+            self.spring.snap(1.0);
+            self.phase = OverlayPhase::Open;
+            return;
+        }
+
+        self.spring.set_config(motion.resolve_spring());
+        if self.phase == OverlayPhase::Closed {
+            self.spring.snap(0.0);
+        }
+        self.spring.set_target(1.0);
+        self.phase = if self.spring.is_settled() {
+            OverlayPhase::Open
+        } else {
+            OverlayPhase::Entering
+        };
+    }
+
+    /// Transitions an open/entering overlay into `Exiting` (or `Closed` when reduced motion is active).
+    /// Returns `false` if already `Exiting` or `Closed` (blocking duplicate dismiss triggers).
+    pub fn close(&mut self, motion: MotionConfig, os_reduce_motion: bool) -> bool {
+        if !self.is_logical_open() {
+            return false;
+        }
+
+        if motion.animations.should_reduce(os_reduce_motion) {
+            self.spring.set_config(motion.resolve_exit_spring());
+            self.spring.snap(0.0);
+            self.phase = OverlayPhase::Closed;
+            return true;
+        }
+
+        self.spring.set_config(motion.resolve_exit_spring());
+        self.spring.set_target(0.0);
+        self.phase = if self.spring.is_settled() {
+            OverlayPhase::Closed
+        } else {
+            OverlayPhase::Exiting
+        };
+        true
+    }
+
+    /// Reconciles `phase` after `MotionClock::tick_with_preference` or `SpringValue::advance`.
+    /// Returns `true` iff this call transitioned `Exiting → Closed` (signal to unmount).
+    pub fn sync_phase_after_tick(&mut self) -> bool {
+        match self.phase {
+            OverlayPhase::Entering
+                if self.spring.is_settled() && self.spring.target() >= 0.5 =>
+            {
+                self.phase = OverlayPhase::Open;
+                false
+            }
+            OverlayPhase::Exiting
+                if self.spring.is_settled()
+                    || (self.spring.value() <= 0.002 && self.spring.velocity() <= 0.0) =>
+            {
+                self.spring.snap(0.0);
+                self.phase = OverlayPhase::Closed;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Deterministic single-step advance helper (syncs config, snaps on reduced motion, steps spring, syncs phase).
+    /// Returns `true` while still animating.
+    pub fn advance(
+        &mut self,
+        dt_secs: f32,
+        motion: MotionConfig,
+        os_reduce_motion: bool,
+    ) -> bool {
+        self.sync_config(motion);
+        if motion.animations.should_reduce(os_reduce_motion) {
+            self.spring.snap_to_target();
+            self.sync_phase_after_tick();
+            return false;
+        }
+
+        let still_moving = self.spring.advance(dt_secs);
+        self.sync_phase_after_tick();
+        still_moving && matches!(self.phase, OverlayPhase::Entering | OverlayPhase::Exiting)
+    }
 }
 
 /// Frame-paced driver that advances a set of [`SpringValue`]s inside a GPUI `Render` method

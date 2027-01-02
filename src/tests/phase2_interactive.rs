@@ -1,5 +1,6 @@
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::{
     Anchor, Bounds, ClipboardItem, DismissEvent, Entity, EntityInputHandler, Focusable,
@@ -7,9 +8,11 @@ use gpui::{
 };
 
 use crate::{
-    CommandGroup, CommandIndexPath, CommandItem, CommandList, CommandState, Input, InputEvent,
-    InputState, MenuItem, NumberInput, NumberInputEvent, Popover, PopupMenu, Select, SelectEvent,
-    SelectState, StepAction, focus_input, resolve_popover_anchor_position,
+    CommandGroup, CommandIndexPath, CommandItem, CommandList, CommandState, DropdownMenu, Input,
+    InputEvent, InputState, MenuItem, MotionConfig, MotionPreference, MotionSpeed, NumberInput,
+    NumberInputEvent, OrbitTheme, OverlayPhase, Popover, PopoverState, PopupMenu, Select,
+    SelectEvent, SelectState, SpringCharacter, StepAction, focus_input,
+    resolve_popover_anchor_position, resolve_popover_motion_offset,
 };
 
 #[gpui::test]
@@ -388,4 +391,301 @@ fn test_popover_anchor_position_calculations() {
         .open(false)
         .overlay_closable(true)
         .p_1();
+}
+
+#[test]
+fn test_popover_motion_offset_direction_matches_anchor() {
+    assert_eq!(
+        resolve_popover_motion_offset(Anchor::TopLeft, 0.0),
+        point(px(0.0), px(-6.0))
+    );
+    assert_eq!(
+        resolve_popover_motion_offset(Anchor::TopCenter, 0.0),
+        point(px(0.0), px(-6.0))
+    );
+    assert_eq!(
+        resolve_popover_motion_offset(Anchor::TopRight, 1.0),
+        point(px(0.0), px(0.0))
+    );
+    assert_eq!(
+        resolve_popover_motion_offset(Anchor::BottomLeft, 0.0),
+        point(px(0.0), px(6.0))
+    );
+    assert_eq!(
+        resolve_popover_motion_offset(Anchor::BottomRight, 1.0),
+        point(px(0.0), px(0.0))
+    );
+    assert_eq!(
+        resolve_popover_motion_offset(Anchor::LeftCenter, 0.0),
+        point(px(-6.0), px(0.0))
+    );
+    assert_eq!(
+        resolve_popover_motion_offset(Anchor::RightCenter, 0.0),
+        point(px(6.0), px(0.0))
+    );
+    assert_eq!(
+        resolve_popover_motion_offset(Anchor::RightCenter, 1.0),
+        point(px(0.0), px(0.0))
+    );
+}
+
+#[gpui::test]
+fn test_popover_spring_exit_blocks_duplicate_dismiss_reopens_mid_exit_and_restores_focus(
+    cx: &mut TestAppContext,
+) {
+    struct Harness {
+        host_focus: gpui::FocusHandle,
+        captured_state: Rc<std::cell::RefCell<Option<Entity<PopoverState>>>>,
+        open_changes: Rc<std::cell::RefCell<Vec<bool>>>,
+    }
+
+    impl gpui::Render for Harness {
+        fn render(
+            &mut self,
+            _window: &mut gpui::Window,
+            _cx: &mut gpui::Context<Self>,
+        ) -> impl gpui::IntoElement {
+            let captured = Rc::clone(&self.captured_state);
+            let changes = Rc::clone(&self.open_changes);
+            div()
+                .id("popover-harness")
+                .track_focus(&self.host_focus)
+                .size_full()
+                .child(
+                    Popover::new("spring-popover")
+                        .anchor(Anchor::TopLeft)
+                        .trigger(
+                            div()
+                                .id("popover-trigger")
+                                .debug_selector(|| "popover-trigger".to_string())
+                                .w(px(100.0))
+                                .h(px(30.0))
+                                .child("Open"),
+                        )
+                        .on_open_change(move |open, _, _| {
+                            changes.borrow_mut().push(*open);
+                        })
+                        .content(move |state, _w, _cx| {
+                            *captured.borrow_mut() = Some(state.clone());
+                            div()
+                                .id("popover-body")
+                                .debug_selector(|| "popover-body".to_string())
+                                .w(px(160.0))
+                                .h(px(80.0))
+                                .child("Content")
+                                .into_any_element()
+                        }),
+                )
+        }
+    }
+
+    cx.update(|cx| {
+        crate::init(cx);
+        let theme = OrbitTheme::dark().with_motion_config(MotionConfig {
+            animations: MotionPreference::On,
+            character: SpringCharacter::Springy,
+            speed: MotionSpeed::Snappy,
+        });
+        crate::set_theme(theme, cx);
+    });
+
+    let captured_state: Rc<std::cell::RefCell<Option<Entity<PopoverState>>>> =
+        Rc::new(std::cell::RefCell::new(None));
+    let open_changes: Rc<std::cell::RefCell<Vec<bool>>> = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let cap_init = Rc::clone(&captured_state);
+    let chg_init = Rc::clone(&open_changes);
+
+    let (view, visual_cx) = cx.add_window_view(|_window, cx| Harness {
+        host_focus: cx.focus_handle(),
+        captured_state: cap_init,
+        open_changes: chg_init,
+    });
+
+    let host_focus = visual_cx.read(|cx| view.read(cx).host_focus.clone());
+    visual_cx.update(|window, cx| {
+        window.focus(&host_focus, cx);
+        let _ = window.draw(cx);
+        assert!(host_focus.is_focused(window));
+    });
+
+    let Some(trigger_bounds) = visual_cx.debug_bounds("popover-trigger") else {
+        panic!("expected popover-trigger bounds");
+    };
+    visual_cx.simulate_click(trigger_bounds.center(), gpui::Modifiers::default());
+    visual_cx.run_until_parked();
+
+    for _ in 0..40 {
+        visual_cx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        std::thread::sleep(Duration::from_millis(2));
+    }
+
+    let Some(state) = captured_state.borrow().clone() else {
+        panic!("expected PopoverState to be captured");
+    };
+    visual_cx.update(|window, cx| {
+        assert!(state.read(cx).is_open());
+        assert!(state.read(cx).is_mounted());
+        // Focus inside popover panel so unmount must restore host focus.
+        state.focus_handle(cx).focus(window, cx);
+        assert!(!host_focus.is_focused(window));
+    });
+
+    // Dismiss once -> enters Exiting, logical open is false, still mounted.
+    visual_cx.update(|window, cx| {
+        state.update(cx, |s, cx| s.dismiss(window, cx));
+        assert!(!state.read(cx).is_open());
+        assert!(state.read(cx).is_mounted());
+        assert_eq!(state.read(cx).phase(), OverlayPhase::Exiting);
+
+        // Duplicate dismiss during Exiting is blocked (no second false event).
+        state.update(cx, |s, cx| s.dismiss(window, cx));
+        let _ = window.draw(cx);
+    });
+    assert_eq!(open_changes.borrow().as_slice(), &[true, false]);
+    assert!(visual_cx.debug_bounds("popover-body").is_some());
+
+    // Mid-exit re-open via trigger click reverses back to Entering/Open.
+    visual_cx.simulate_click(trigger_bounds.center(), gpui::Modifiers::default());
+    visual_cx.run_until_parked();
+    visual_cx.update(|window, cx| {
+        assert!(state.read(cx).is_open());
+        assert!(state.read(cx).is_mounted());
+        state.focus_handle(cx).focus(window, cx);
+        let _ = window.draw(cx);
+    });
+    assert_eq!(open_changes.borrow().as_slice(), &[true, false, true]);
+
+    // Dismiss again and let exit finish -> unmounts and restores host focus.
+    visual_cx.update(|window, cx| {
+        state.update(cx, |s, cx| s.dismiss(window, cx));
+    });
+    for _ in 0..120 {
+        visual_cx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        if !visual_cx.read(|cx| state.read(cx).is_mounted()) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    visual_cx.update(|window, cx| {
+        assert!(!state.read(cx).is_mounted());
+        assert_eq!(state.read(cx).phase(), OverlayPhase::Closed);
+        assert!(
+            host_focus.is_focused(window),
+            "popover unmount should restore prior host focus"
+        );
+    });
+
+    // System + OS reduce_motion snaps instantaneously.
+    visual_cx.update(|window, cx| {
+        cx.set_reduce_motion(true);
+        let theme = OrbitTheme::get(cx).with_motion_config(MotionConfig {
+            animations: MotionPreference::System,
+            character: SpringCharacter::Springy,
+            speed: MotionSpeed::Relaxed,
+        });
+        crate::set_theme(theme, cx);
+
+        state.update(cx, |s, cx| s.set_open(true, window, cx));
+        assert_eq!(state.read(cx).phase(), OverlayPhase::Open);
+        state.update(cx, |s, cx| s.dismiss(window, cx));
+        assert_eq!(state.read(cx).phase(), OverlayPhase::Closed);
+        assert!(!state.read(cx).is_mounted());
+    });
+}
+
+#[gpui::test]
+fn test_dropdown_menu_keeps_menu_alive_during_exit_and_cleans_up_on_unmount(
+    cx: &mut TestAppContext,
+) {
+    struct Harness {
+        build_count: Rc<Cell<usize>>,
+    }
+
+    impl gpui::Render for Harness {
+        fn render(
+            &mut self,
+            _window: &mut gpui::Window,
+            _cx: &mut gpui::Context<Self>,
+        ) -> impl gpui::IntoElement {
+            let builds = Rc::clone(&self.build_count);
+            div().size_full().child(DropdownMenu::new(
+                "spring-dropdown",
+                div()
+                    .id("dropdown-trigger")
+                    .debug_selector(|| "dropdown-trigger".to_string())
+                    .w(px(100.0))
+                    .h(px(30.0))
+                    .child("Menu"),
+                move |menu, _w, _cx| {
+                    builds.set(builds.get() + 1);
+                    menu.item(MenuItem::new("Action"))
+                },
+            ))
+        }
+    }
+
+    cx.update(|cx| {
+        crate::init(cx);
+        let theme = OrbitTheme::dark().with_motion_config(MotionConfig {
+            animations: MotionPreference::On,
+            character: SpringCharacter::Calm,
+            speed: MotionSpeed::Snappy,
+        });
+        crate::set_theme(theme, cx);
+    });
+
+    let build_count = Rc::new(Cell::new(0usize));
+    let builds_init = Rc::clone(&build_count);
+    let (_view, visual_cx) = cx.add_window_view(|_window, _cx| Harness {
+        build_count: builds_init,
+    });
+
+    visual_cx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    let Some(trigger_bounds) = visual_cx.debug_bounds("dropdown-trigger") else {
+        panic!("expected dropdown-trigger bounds");
+    };
+
+    // Open dropdown menu -> built once.
+    visual_cx.simulate_click(trigger_bounds.center(), gpui::Modifiers::default());
+    visual_cx.run_until_parked();
+    for _ in 0..20 {
+        visual_cx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(build_count.get(), 1);
+
+    // Dismiss via Escape -> enters Exiting, must NOT rebuild menu during exit frames!
+    visual_cx.simulate_keystrokes("escape");
+    visual_cx.run_until_parked();
+    for _ in 0..100 {
+        visual_cx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        std::thread::sleep(Duration::from_millis(3));
+    }
+    assert_eq!(
+        build_count.get(),
+        1,
+        "DropdownMenu must keep PopupMenu alive during exit instead of rebuilding it"
+    );
+
+    // Opening again after unmount builds a fresh PopupMenu (proving cleanup ran on unmount).
+    visual_cx.simulate_click(trigger_bounds.center(), gpui::Modifiers::default());
+    visual_cx.run_until_parked();
+    visual_cx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    assert_eq!(
+        build_count.get(),
+        2,
+        "DropdownMenu should rebuild fresh menu after previous unmount cleanup"
+    );
 }

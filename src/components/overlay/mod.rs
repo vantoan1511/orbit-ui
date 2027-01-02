@@ -18,7 +18,7 @@ use crate::components::overlay::dialog::{
 };
 use crate::components::overlay::sheet::{Sheet, SheetBuilder, SheetCloseHandler, render_sheet_layer};
 use crate::components::overlay::toast::{Toast, ToastRecord, ToastSnapshot, render_toast_stack};
-use crate::motion::{MotionClock, MotionPreference, SpringConfig, SpringValue};
+use crate::motion::{MotionClock, MotionConfig, OverlayTransition, SpringValue};
 use crate::theme::OrbitTheme;
 
 actions!(orbit_ui, [CancelOverlay, ConfirmOverlay]);
@@ -56,7 +56,10 @@ impl OverlayRegistry {
 struct DialogEntry {
     id: u64,
     builder: DialogBuilder,
-    spring: SpringValue,
+    transition: OverlayTransition,
+    focus_handle: FocusHandle,
+    restore_focus: Option<FocusHandle>,
+    pending_on_close: Option<DialogCloseHandler>,
     last_on_cancel: Option<DialogDecisionHandler>,
     last_on_ok: Option<DialogDecisionHandler>,
     last_on_close: Option<DialogCloseHandler>,
@@ -66,9 +69,55 @@ struct DialogEntry {
 struct SheetEntry {
     id: u64,
     builder: SheetBuilder,
-    spring: SpringValue,
+    transition: OverlayTransition,
     focus_handle: FocusHandle,
+    restore_focus: Option<FocusHandle>,
+    pending_on_close: Option<SheetCloseHandler>,
     last_on_close: Option<SheetCloseHandler>,
+}
+
+struct OverlayUnmountCompletion {
+    overlay_focus: FocusHandle,
+    restore_focus: Option<FocusHandle>,
+    on_close: Option<DialogCloseHandler>,
+}
+
+pub(crate) fn restore_overlay_focus(
+    overlay_focus: &FocusHandle,
+    restore_focus: Option<FocusHandle>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let Some(prev) = restore_focus else {
+        return;
+    };
+    if overlay_focus.is_focused(window)
+        || overlay_focus.contains_focused(window, cx)
+        || window.focused(cx).is_none()
+    {
+        prev.focus(window, cx);
+    }
+}
+
+fn complete_overlay_unmounts(
+    completions: Vec<OverlayUnmountCompletion>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    // Unwind in LIFO (top-down) order so stacked overlays chain focus restoration
+    // from top dialog -> lower dialog -> sheet -> original pre-overlay host.
+    for completion in completions.into_iter().rev() {
+        restore_overlay_focus(&completion.overlay_focus, completion.restore_focus, window, cx);
+        if let Some(on_close) = completion.on_close {
+            on_close(&(), window, cx);
+        }
+    }
+}
+
+pub(crate) fn current_motion_config(cx: &App) -> MotionConfig {
+    OrbitTheme::try_get(cx)
+        .map(|theme| theme.motion)
+        .unwrap_or_default()
 }
 
 /// Per-window overlay state managing layered dialogs, slide-over sheets, and auto-hiding toasts.
@@ -113,26 +162,48 @@ impl OverlayState {
         self.next_id
     }
 
-    fn initial_spring(cx: &App) -> SpringValue {
-        let motion = OrbitTheme::try_get(cx)
-            .map(|theme| theme.motion)
-            .unwrap_or_default();
-        if motion.animations == MotionPreference::Off {
-            SpringValue::new(1.0, SpringConfig::SNAPPY)
-        } else {
-            let mut s = SpringValue::new(0.0, motion.resolve_spring());
-            s.set_target(1.0);
-            s
-        }
-    }
+    fn push_dialog(
+        &mut self,
+        builder: DialogBuilder,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let motion = current_motion_config(cx);
+        let os_reduce = cx.reduce_motion();
 
-    fn push_dialog(&mut self, builder: DialogBuilder, cx: &mut Context<Self>) {
+        if let Some(entry) = self.dialogs.last_mut()
+            && entry.transition.is_exiting()
+        {
+            if !entry.focus_handle.is_focused(window)
+                && !entry.focus_handle.contains_focused(window, cx)
+                && let Some(current) = window.focused(cx)
+            {
+                entry.restore_focus = Some(current);
+            }
+            entry.builder = builder;
+            entry.pending_on_close = None;
+            entry.last_on_cancel = None;
+            entry.last_on_ok = None;
+            entry.last_on_close = None;
+            entry.last_keyboard = true;
+            entry.transition.open(motion, os_reduce);
+            window.focus(&entry.focus_handle, cx);
+            cx.notify();
+            return;
+        }
+
         let id = self.alloc_id();
-        let spring = Self::initial_spring(cx);
+        let restore_focus = window.focused(cx);
+        let focus_handle = cx.focus_handle();
+        window.focus(&focus_handle, cx);
+        let transition = OverlayTransition::opening(motion, os_reduce);
         self.dialogs.push(DialogEntry {
             id,
             builder,
-            spring,
+            transition,
+            focus_handle,
+            restore_focus,
+            pending_on_close: None,
             last_on_cancel: None,
             last_on_ok: None,
             last_on_close: None,
@@ -141,17 +212,65 @@ impl OverlayState {
         cx.notify();
     }
 
-    fn pop_dialog_programmatic(&mut self, cx: &mut Context<Self>) {
-        if self.dialogs.pop().is_some() {
+    fn pop_dialog_programmatic(entity: &Entity<Self>, window: &mut Window, cx: &mut App) {
+        let motion = current_motion_config(cx);
+        let os_reduce = cx.reduce_motion();
+        let completion = entity.update(cx, |state, cx| {
+            let idx = state
+                .dialogs
+                .iter()
+                .rposition(|d| d.transition.is_logical_open())?;
+            let entry = &mut state.dialogs[idx];
+            entry.pending_on_close = None;
+            entry.transition.close(motion, os_reduce);
             cx.notify();
+            if !entry.transition.is_mounted() {
+                let removed = state.dialogs.remove(idx);
+                Some(OverlayUnmountCompletion {
+                    overlay_focus: removed.focus_handle,
+                    restore_focus: removed.restore_focus,
+                    on_close: None,
+                })
+            } else {
+                None
+            }
+        });
+        if let Some(c) = completion {
+            complete_overlay_unmounts(vec![c], window, cx);
         }
     }
 
-    fn clear_dialogs_programmatic(&mut self, cx: &mut Context<Self>) {
-        if !self.dialogs.is_empty() {
-            self.dialogs.clear();
-            cx.notify();
-        }
+    fn clear_dialogs_programmatic(entity: &Entity<Self>, window: &mut Window, cx: &mut App) {
+        let motion = current_motion_config(cx);
+        let os_reduce = cx.reduce_motion();
+        let completions = entity.update(cx, |state, cx| {
+            let mut changed = false;
+            let mut unmounted = Vec::new();
+            let mut i = 0;
+            while i < state.dialogs.len() {
+                if state.dialogs[i].transition.is_logical_open() {
+                    state.dialogs[i].pending_on_close = None;
+                    state.dialogs[i].transition.close(motion, os_reduce);
+                    changed = true;
+                }
+                if !state.dialogs[i].transition.is_mounted() {
+                    let removed = state.dialogs.remove(i);
+                    unmounted.push(OverlayUnmountCompletion {
+                        overlay_focus: removed.focus_handle,
+                        restore_focus: removed.restore_focus,
+                        on_close: None,
+                    });
+                    changed = true;
+                } else {
+                    i += 1;
+                }
+            }
+            if changed {
+                cx.notify();
+            }
+            unmounted
+        });
+        complete_overlay_unmounts(completions, window, cx);
     }
 
     fn dismiss_dialog_by_id(
@@ -160,9 +279,12 @@ impl OverlayState {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let handlers = entity.read(cx).dialogs.iter().find(|d| d.id == dialog_id).map(|d| {
-            (d.last_on_cancel.clone(), d.last_on_close.clone())
-        });
+        let handlers = entity
+            .read(cx)
+            .dialogs
+            .iter()
+            .find(|d| d.id == dialog_id && d.transition.is_logical_open())
+            .map(|d| (d.last_on_cancel.clone(), d.last_on_close.clone()));
         let Some((on_cancel, on_close)) = handlers else {
             return;
         };
@@ -171,18 +293,7 @@ impl OverlayState {
         {
             return;
         }
-        let removed = entity.update(cx, |state, cx| {
-            let before = state.dialogs.len();
-            state.dialogs.retain(|d| d.id != dialog_id);
-            let changed = state.dialogs.len() != before;
-            if changed {
-                cx.notify();
-            }
-            changed
-        });
-        if removed && let Some(close_cb) = on_close {
-            close_cb(&(), window, cx);
-        }
+        Self::begin_dialog_exit(entity, dialog_id, on_close, window, cx);
     }
 
     fn confirm_dialog_by_id(
@@ -191,41 +302,77 @@ impl OverlayState {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let handlers = entity.read(cx).dialogs.iter().find(|d| d.id == dialog_id).map(|d| {
-            (d.last_on_ok.clone(), d.last_on_close.clone())
-        });
+        let handlers = entity
+            .read(cx)
+            .dialogs
+            .iter()
+            .find(|d| d.id == dialog_id && d.transition.is_logical_open())
+            .map(|d| (d.last_on_ok.clone(), d.last_on_close.clone()));
         let Some((Some(on_ok), on_close)) = handlers else {
             return;
         };
         if !on_ok(&(), window, cx) {
             return;
         }
-        let removed = entity.update(cx, |state, cx| {
-            let before = state.dialogs.len();
-            state.dialogs.retain(|d| d.id != dialog_id);
-            let changed = state.dialogs.len() != before;
-            if changed {
-                cx.notify();
+        Self::begin_dialog_exit(entity, dialog_id, on_close, window, cx);
+    }
+
+    fn begin_dialog_exit(
+        entity: &Entity<Self>,
+        dialog_id: u64,
+        on_close: Option<DialogCloseHandler>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let motion = current_motion_config(cx);
+        let os_reduce = cx.reduce_motion();
+        let completion = entity.update(cx, |state, cx| {
+            let idx = state
+                .dialogs
+                .iter()
+                .position(|d| d.id == dialog_id && d.transition.is_logical_open())?;
+            let entry = &mut state.dialogs[idx];
+            if !entry.transition.close(motion, os_reduce) {
+                return None;
             }
-            changed
+            cx.notify();
+            if !entry.transition.is_mounted() {
+                let removed = state.dialogs.remove(idx);
+                Some(OverlayUnmountCompletion {
+                    overlay_focus: removed.focus_handle,
+                    restore_focus: removed.restore_focus,
+                    on_close,
+                })
+            } else {
+                entry.pending_on_close = on_close;
+                None
+            }
         });
-        if removed && let Some(close_cb) = on_close {
-            close_cb(&(), window, cx);
+        if let Some(c) = completion {
+            complete_overlay_unmounts(vec![c], window, cx);
         }
     }
 
     fn dismiss_top_overlay(entity: &Entity<Self>, window: &mut Window, cx: &mut App) {
-        let top_dialog = entity
+        let top_open_dialog = entity
             .read(cx)
             .dialogs
-            .last()
-            .filter(|d| d.last_keyboard)
-            .map(|d| d.id);
-        if let Some(dialog_id) = top_dialog {
-            Self::dismiss_dialog_by_id(entity, dialog_id, window, cx);
+            .iter()
+            .rev()
+            .find(|d| d.transition.is_logical_open())
+            .map(|d| (d.id, d.last_keyboard));
+        if let Some((dialog_id, keyboard)) = top_open_dialog {
+            if keyboard {
+                Self::dismiss_dialog_by_id(entity, dialog_id, window, cx);
+            }
             return;
         }
-        let sheet_id = entity.read(cx).sheet.as_ref().map(|s| s.id);
+        let sheet_id = entity
+            .read(cx)
+            .sheet
+            .as_ref()
+            .filter(|s| s.transition.is_logical_open())
+            .map(|s| s.id);
         if let Some(sheet_id) = sheet_id {
             Self::dismiss_sheet_by_id(entity, sheet_id, window, cx);
         }
@@ -237,23 +384,72 @@ impl OverlayState {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let motion = current_motion_config(cx);
+        let os_reduce = cx.reduce_motion();
+
+        if let Some(entry) = self.sheet.as_mut()
+            && entry.transition.is_exiting()
+        {
+            if !entry.focus_handle.is_focused(window)
+                && !entry.focus_handle.contains_focused(window, cx)
+                && let Some(current) = window.focused(cx)
+            {
+                entry.restore_focus = Some(current);
+            }
+            entry.builder = builder;
+            entry.pending_on_close = None;
+            entry.last_on_close = None;
+            entry.transition.open(motion, os_reduce);
+            window.focus(&entry.focus_handle, cx);
+            cx.notify();
+            return;
+        }
+
         let id = self.alloc_id();
-        let spring = Self::initial_spring(cx);
+        let restore_focus = self
+            .sheet
+            .as_ref()
+            .and_then(|existing| existing.restore_focus.clone())
+            .or_else(|| window.focused(cx));
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle, cx);
+        let transition = OverlayTransition::opening(motion, os_reduce);
         self.sheet = Some(SheetEntry {
             id,
             builder,
-            spring,
+            transition,
             focus_handle,
+            restore_focus,
+            pending_on_close: None,
             last_on_close: None,
         });
         cx.notify();
     }
 
-    fn close_sheet_programmatic(&mut self, cx: &mut Context<Self>) {
-        if self.sheet.take().is_some() {
+    fn close_sheet_programmatic(entity: &Entity<Self>, window: &mut Window, cx: &mut App) {
+        let motion = current_motion_config(cx);
+        let os_reduce = cx.reduce_motion();
+        let completion = entity.update(cx, |state, cx| {
+            let entry = state.sheet.as_mut()?;
+            if !entry.transition.is_logical_open() {
+                return None;
+            }
+            entry.pending_on_close = None;
+            entry.transition.close(motion, os_reduce);
             cx.notify();
+            if !entry.transition.is_mounted() {
+                let removed = state.sheet.take()?;
+                Some(OverlayUnmountCompletion {
+                    overlay_focus: removed.focus_handle,
+                    restore_focus: removed.restore_focus,
+                    on_close: None,
+                })
+            } else {
+                None
+            }
+        });
+        if let Some(c) = completion {
+            complete_overlay_unmounts(vec![c], window, cx);
         }
     }
 
@@ -263,17 +459,32 @@ impl OverlayState {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let on_close = entity.update(cx, |state, cx| {
-            if state.sheet.as_ref().is_some_and(|s| s.id == sheet_id) {
-                let entry = state.sheet.take();
-                cx.notify();
-                entry.and_then(|e| e.last_on_close)
+        let motion = current_motion_config(cx);
+        let os_reduce = cx.reduce_motion();
+        let completion = entity.update(cx, |state, cx| {
+            let entry = state.sheet.as_mut()?;
+            if entry.id != sheet_id || !entry.transition.is_logical_open() {
+                return None;
+            }
+            let on_close = entry.last_on_close.clone();
+            if !entry.transition.close(motion, os_reduce) {
+                return None;
+            }
+            cx.notify();
+            if !entry.transition.is_mounted() {
+                let removed = state.sheet.take()?;
+                Some(OverlayUnmountCompletion {
+                    overlay_focus: removed.focus_handle,
+                    restore_focus: removed.restore_focus,
+                    on_close,
+                })
             } else {
+                entry.pending_on_close = on_close;
                 None
             }
         });
-        if let Some(cb) = on_close {
-            cb(&(), window, cx);
+        if let Some(c) = completion {
+            complete_overlay_unmounts(vec![c], window, cx);
         }
     }
 
@@ -414,7 +625,18 @@ impl Render for OverlayRoot {
                 if !has_mods && event.keystroke.key.eq_ignore_ascii_case("escape") {
                     let has_overlay = {
                         let s = state_for_key.read(cx);
-                        s.dialogs.last().is_some_and(|d| d.last_keyboard) || s.sheet.is_some()
+                        let top_open_dialog = s
+                            .dialogs
+                            .iter()
+                            .rev()
+                            .find(|d| d.transition.is_logical_open());
+                        if let Some(dialog) = top_open_dialog {
+                            dialog.last_keyboard
+                        } else {
+                            s.sheet
+                                .as_ref()
+                                .is_some_and(|sh| sh.transition.is_logical_open())
+                        }
                     };
                     if has_overlay {
                         window.prevent_default();
@@ -461,56 +683,99 @@ impl RenderOnce for OverlayLayer {
             return div().into_any_element();
         }
 
-        let motion = OrbitTheme::try_get(cx)
-            .map(|theme| theme.motion)
-            .unwrap_or_default();
-        let (sheet_snapshot, dialog_snapshots) = self.state.update(cx, |state, cx| {
+        let motion = current_motion_config(cx);
+        let (sheet_snapshot, dialog_snapshots, completions) = self.state.update(cx, |state, cx| {
             let mut springs: Vec<&mut SpringValue> = Vec::with_capacity(
                 usize::from(state.sheet.is_some()) + state.dialogs.len(),
             );
             if let Some(sheet) = state.sheet.as_mut() {
-                springs.push(&mut sheet.spring);
+                sheet.transition.sync_config(motion);
+                springs.push(sheet.transition.spring_mut());
             }
             for entry in &mut state.dialogs {
-                springs.push(&mut entry.spring);
+                entry.transition.sync_config(motion);
+                springs.push(entry.transition.spring_mut());
             }
             state
                 .clock
                 .tick_with_preference(&mut springs, motion.animations, window, cx);
 
+            let mut completions = Vec::new();
+            if let Some(sheet) = state.sheet.as_mut()
+                && (sheet.transition.sync_phase_after_tick() || !sheet.transition.is_mounted())
+                && let Some(removed) = state.sheet.take()
+            {
+                completions.push(OverlayUnmountCompletion {
+                    overlay_focus: removed.focus_handle,
+                    restore_focus: removed.restore_focus,
+                    on_close: removed.pending_on_close,
+                });
+            }
+
+            let mut idx = 0;
+            while idx < state.dialogs.len() {
+                let finished = state.dialogs[idx].transition.sync_phase_after_tick()
+                    || !state.dialogs[idx].transition.is_mounted();
+                if finished {
+                    let removed = state.dialogs.remove(idx);
+                    completions.push(OverlayUnmountCompletion {
+                        overlay_focus: removed.focus_handle,
+                        restore_focus: removed.restore_focus,
+                        on_close: removed.pending_on_close,
+                    });
+                } else {
+                    idx += 1;
+                }
+            }
+
             let sheet = state.sheet.as_ref().map(|entry| {
                 (
                     entry.id,
                     Rc::clone(&entry.builder),
-                    entry.spring.value(),
+                    entry.transition.progress(),
+                    entry.transition.is_logical_open(),
                     entry.focus_handle.clone(),
                 )
             });
-            let dialogs: Vec<(u64, DialogBuilder, f32)> = state
+            let dialogs: Vec<(u64, DialogBuilder, f32, bool, FocusHandle)> = state
                 .dialogs
                 .iter()
-                .map(|entry| (entry.id, Rc::clone(&entry.builder), entry.spring.value()))
+                .map(|entry| {
+                    (
+                        entry.id,
+                        Rc::clone(&entry.builder),
+                        entry.transition.progress(),
+                        entry.transition.is_logical_open(),
+                        entry.focus_handle.clone(),
+                    )
+                })
                 .collect();
-            (sheet, dialogs)
+            (sheet, dialogs, completions)
         });
+
+        complete_overlay_unmounts(completions, window, cx);
 
         let mut layers: Vec<AnyElement> = Vec::new();
 
-        if let Some((sheet_id, builder, progress, sheet_focus)) = sheet_snapshot {
+        if let Some((sheet_id, builder, progress, is_logical_open, sheet_focus)) = sheet_snapshot {
             let sheet = builder(Sheet::new(), window, cx);
-            let on_close = sheet.on_close.clone();
-            self.state.update(cx, |state, _| {
-                if let Some(entry) = state.sheet.as_mut()
-                    && entry.id == sheet_id
-                {
-                    entry.last_on_close = on_close;
-                }
-            });
+            if is_logical_open {
+                let on_close = sheet.on_close.clone();
+                self.state.update(cx, |state, _| {
+                    if let Some(entry) = state.sheet.as_mut()
+                        && entry.id == sheet_id
+                        && entry.transition.is_logical_open()
+                    {
+                        entry.last_on_close = on_close;
+                    }
+                });
+            }
             let state_dismiss = self.state.clone();
             let rendered = render_sheet_layer(
                 sheet,
                 sheet_id,
                 progress,
+                is_logical_open,
                 &sheet_focus,
                 Rc::new(move |window, cx| {
                     OverlayState::dismiss_sheet_by_id(&state_dismiss, sheet_id, window, cx);
@@ -525,22 +790,34 @@ impl RenderOnce for OverlayLayer {
             );
         }
 
-        let dialog_count = dialog_snapshots.len();
-        for (idx, (dialog_id, builder, progress)) in dialog_snapshots.into_iter().enumerate() {
-            let is_top = idx + 1 == dialog_count;
+        let top_open_dialog_id = dialog_snapshots
+            .iter()
+            .rev()
+            .find(|(_, _, _, is_open, _)| *is_open)
+            .map(|(id, _, _, _, _)| *id);
+        for (idx, (dialog_id, builder, progress, is_logical_open, dialog_focus)) in
+            dialog_snapshots.into_iter().enumerate()
+        {
+            let is_active = top_open_dialog_id == Some(dialog_id);
             let dialog = builder(Dialog::new(), window, cx);
-            let on_cancel = dialog.on_cancel.clone();
-            let on_ok = dialog.on_ok.clone();
-            let on_close = dialog.on_close.clone();
-            let keyboard = dialog.keyboard;
-            self.state.update(cx, |state, _| {
-                if let Some(entry) = state.dialogs.iter_mut().find(|d| d.id == dialog_id) {
-                    entry.last_on_cancel = on_cancel;
-                    entry.last_on_ok = on_ok;
-                    entry.last_on_close = on_close;
-                    entry.last_keyboard = keyboard;
-                }
-            });
+            if is_logical_open {
+                let on_cancel = dialog.on_cancel.clone();
+                let on_ok = dialog.on_ok.clone();
+                let on_close = dialog.on_close.clone();
+                let keyboard = dialog.keyboard;
+                self.state.update(cx, |state, _| {
+                    if let Some(entry) = state
+                        .dialogs
+                        .iter_mut()
+                        .find(|d| d.id == dialog_id && d.transition.is_logical_open())
+                    {
+                        entry.last_on_cancel = on_cancel;
+                        entry.last_on_ok = on_ok;
+                        entry.last_on_close = on_close;
+                        entry.last_keyboard = keyboard;
+                    }
+                });
+            }
 
             let state_dismiss = self.state.clone();
             let state_confirm = self.state.clone();
@@ -548,7 +825,8 @@ impl RenderOnce for OverlayLayer {
                 dialog,
                 dialog_id,
                 progress,
-                is_top,
+                is_active,
+                &dialog_focus,
                 Rc::new(move |window, cx| {
                     OverlayState::dismiss_dialog_by_id(&state_dismiss, dialog_id, window, cx);
                 }),
@@ -643,7 +921,7 @@ pub trait OverlayWindowExt {
     /// Programmatically closes every active dialog without invoking `on_cancel` / `on_close`.
     fn close_all_dialogs(&mut self, cx: &mut App);
 
-    /// Returns `true` when at least one dialog is currently mounted in this window.
+    /// Returns `true` when at least one dialog is logically open (`Entering` or `Open`; `false` once exiting).
     fn has_active_dialog(&self, cx: &App) -> bool;
 
     /// Opens (or replaces) the active slide-over [`Sheet`].
@@ -656,7 +934,7 @@ pub trait OverlayWindowExt {
     /// Programmatically closes the active sheet without invoking `on_close`.
     fn close_sheet(&mut self, cx: &mut App);
 
-    /// Returns `true` when a sheet is currently mounted in this window.
+    /// Returns `true` when a sheet is logically open (`Entering` or `Open`; `false` once exiting).
     fn has_active_sheet(&self, cx: &App) -> bool;
 
     /// Pushes a [`Toast`] notification onto this window's toast stack.
@@ -690,7 +968,7 @@ impl OverlayWindowExt for Window {
         build: impl Fn(Dialog, &mut Window, &mut App) -> Dialog + 'static,
     ) {
         if let Some(state) = OverlayRegistry::get(self.window_handle().window_id(), cx) {
-            state.update(cx, |s, cx| s.push_dialog(Rc::new(build), cx));
+            state.update(cx, |s, cx| s.push_dialog(Rc::new(build), self, cx));
         }
     }
 
@@ -703,25 +981,30 @@ impl OverlayWindowExt for Window {
             build(AlertDialog::new(), window, cx).into_dialog()
         });
         if let Some(state) = OverlayRegistry::get(self.window_handle().window_id(), cx) {
-            state.update(cx, |s, cx| s.push_dialog(builder, cx));
+            state.update(cx, |s, cx| s.push_dialog(builder, self, cx));
         }
     }
 
     fn close_dialog(&mut self, cx: &mut App) {
         if let Some(state) = OverlayRegistry::get(self.window_handle().window_id(), cx) {
-            state.update(cx, |s, cx| s.pop_dialog_programmatic(cx));
+            OverlayState::pop_dialog_programmatic(&state, self, cx);
         }
     }
 
     fn close_all_dialogs(&mut self, cx: &mut App) {
         if let Some(state) = OverlayRegistry::get(self.window_handle().window_id(), cx) {
-            state.update(cx, |s, cx| s.clear_dialogs_programmatic(cx));
+            OverlayState::clear_dialogs_programmatic(&state, self, cx);
         }
     }
 
     fn has_active_dialog(&self, cx: &App) -> bool {
-        OverlayRegistry::get(self.window_handle().window_id(), cx)
-            .is_some_and(|state| !state.read(cx).dialogs.is_empty())
+        OverlayRegistry::get(self.window_handle().window_id(), cx).is_some_and(|state| {
+            state
+                .read(cx)
+                .dialogs
+                .iter()
+                .any(|d| d.transition.is_logical_open())
+        })
     }
 
     fn open_sheet(
@@ -736,13 +1019,18 @@ impl OverlayWindowExt for Window {
 
     fn close_sheet(&mut self, cx: &mut App) {
         if let Some(state) = OverlayRegistry::get(self.window_handle().window_id(), cx) {
-            state.update(cx, |s, cx| s.close_sheet_programmatic(cx));
+            OverlayState::close_sheet_programmatic(&state, self, cx);
         }
     }
 
     fn has_active_sheet(&self, cx: &App) -> bool {
-        OverlayRegistry::get(self.window_handle().window_id(), cx)
-            .is_some_and(|state| state.read(cx).sheet.is_some())
+        OverlayRegistry::get(self.window_handle().window_id(), cx).is_some_and(|state| {
+            state
+                .read(cx)
+                .sheet
+                .as_ref()
+                .is_some_and(|s| s.transition.is_logical_open())
+        })
     }
 
     fn push_toast(&mut self, toast: Toast, cx: &mut App) {
