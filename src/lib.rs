@@ -55,7 +55,7 @@ pub use components::pagination::{
 };
 pub use components::popover::{
     DropdownMenu, DropdownMenuBuilder, Popover, PopoverContentBuilder, PopoverOpenChangeHandler,
-    PopoverState, resolve_popover_anchor_position,
+    PopoverState, resolve_popover_anchor_position, resolve_popover_motion_offset,
 };
 pub use components::progress::{ProgressBar, ProgressRing, ProgressSize, clamp_progress_percent};
 pub use components::radio::{Radio, RadioChangeHandler, RadioGroup, RadioGroupAxis};
@@ -92,8 +92,8 @@ pub use components::text_view::{
 };
 pub use components::tooltip::{Tooltip, tooltip_view};
 pub use motion::{
-    MotionClock, MotionConfig, MotionPreference, MotionSpeed, SpringCharacter, SpringConfig,
-    SpringValue, lerp, lerp_rgba,
+    MotionClock, MotionConfig, MotionPreference, MotionSpeed, OverlayPhase, OverlayTransition,
+    SpringCharacter, SpringConfig, SpringValue, lerp, lerp_rgba,
 };
 pub use theme::{
     AccentTokens, BorderTokens, BorderWidthTokens, DEFAULT_UI_FONT_FAMILY, GlassBackgroundMode,

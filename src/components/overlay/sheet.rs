@@ -120,10 +120,12 @@ impl Sheet {
 
 pub(crate) type SheetActionCallback = Rc<dyn Fn(&mut Window, &mut App)>;
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn render_sheet_layer(
     sheet: Sheet,
     sheet_id: u64,
     enter_progress: f32,
+    is_active: bool,
     focus_handle: &FocusHandle,
     on_dismiss: SheetActionCallback,
     window: &mut Window,
@@ -132,13 +134,13 @@ pub(crate) fn render_sheet_layer(
     let theme = OrbitTheme::get(cx);
     let viewport_width = f32::from(window.viewport_size().width);
     let clamped_width = f32::from(sheet.size).clamp(240.0, (viewport_width - 24.0).max(240.0));
-    let progress = enter_progress.clamp(0.0, 1.0);
-    let slide_offset = px((1.0 - progress) * clamped_width.min(180.0));
+    let opacity = enter_progress.clamp(0.0, 1.0);
+    let slide_offset = px((1.0 - opacity) * clamped_width.min(180.0));
     let padding = sheet.padding.unwrap_or(px(16.0));
 
     let scrim_bg = if sheet.overlay {
         let mut c = resolve_overlay_scrim(theme);
-        c.a *= progress * 0.75;
+        c.a *= opacity * 0.75;
         c
     } else {
         rgba_hex(0x000000, 0.0)
@@ -184,15 +186,17 @@ pub(crate) fn render_sheet_layer(
                             .flex()
                             .items_center()
                             .justify_center()
-                            .cursor_pointer()
                             .text_color(theme.text.secondary)
-                            .hover(move |s| s.bg(close_hover))
-                            .on_mouse_down(MouseButton::Left, |_, window, cx| {
-                                window.prevent_default();
-                                cx.stop_propagation();
-                            })
-                            .on_click(move |_, window, cx| {
-                                dismiss_btn(window, cx);
+                            .when(is_active, |btn| {
+                                btn.cursor_pointer()
+                                    .hover(move |s| s.bg(close_hover))
+                                    .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                                        window.prevent_default();
+                                        cx.stop_propagation();
+                                    })
+                                    .on_click(move |_, window, cx| {
+                                        dismiss_btn(window, cx);
+                                    })
                             })
                             .child("×"),
                     )
@@ -215,6 +219,7 @@ pub(crate) fn render_sheet_layer(
 
     let panel = GlassSurface::with_tier(GlassTier::Elevated)
         .radius(px(0.0))
+        .lift(opacity)
         .w(px(clamped_width))
         .h_full()
         .overflow_hidden()
@@ -227,24 +232,27 @@ pub(crate) fn render_sheet_layer(
         .debug_selector(move || format!("orbit-sheet-panel-{sheet_id}"))
         .track_focus(focus_handle)
         .h_full()
+        .opacity(opacity.max(0.01))
         .when(sheet.side == SheetSide::Right, |el| el.mr(-slide_offset))
         .when(sheet.side == SheetSide::Left, |el| el.ml(-slide_offset))
-        .key_context("OrbitOverlay")
-        .on_mouse_down(MouseButton::Left, |_, _window, cx| {
-            cx.stop_propagation();
-        })
-        .on_action(move |_: &CancelOverlay, window, cx| {
-            dismiss_action(window, cx);
-        })
-        .on_key_down(move |event: &KeyDownEvent, window, cx| {
-            let has_mods = event.keystroke.modifiers.control
-                || event.keystroke.modifiers.alt
-                || event.keystroke.modifiers.platform;
-            if !has_mods && event.keystroke.key.eq_ignore_ascii_case("escape") {
-                window.prevent_default();
-                cx.stop_propagation();
-                dismiss_key(window, cx);
-            }
+        .when(is_active, |el| {
+            el.key_context("OrbitOverlay")
+                .on_mouse_down(MouseButton::Left, |_, _window, cx| {
+                    cx.stop_propagation();
+                })
+                .on_action(move |_: &CancelOverlay, window, cx| {
+                    dismiss_action(window, cx);
+                })
+                .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                    let has_mods = event.keystroke.modifiers.control
+                        || event.keystroke.modifiers.alt
+                        || event.keystroke.modifiers.platform;
+                    if !has_mods && event.keystroke.key.eq_ignore_ascii_case("escape") {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                        dismiss_key(window, cx);
+                    }
+                })
         })
         .child(panel);
 
@@ -259,11 +267,13 @@ pub(crate) fn render_sheet_layer(
         .flex_row()
         .when(sheet.side == SheetSide::Right, |el| el.justify_end())
         .when(sheet.side == SheetSide::Left, |el| el.justify_start())
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            cx.stop_propagation();
-            if sheet.overlay_closable {
-                on_dismiss(window, cx);
-            }
+        .when(is_active, |el| {
+            el.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                cx.stop_propagation();
+                if sheet.overlay_closable {
+                    on_dismiss(window, cx);
+                }
+            })
         })
         .child(panel_shell)
         .into_any_element()

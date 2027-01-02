@@ -8,6 +8,8 @@ use gpui::{
 
 use crate::components::glass::GlassSurface;
 use crate::components::menu::PopupMenu;
+use crate::components::overlay::{current_motion_config, restore_overlay_focus};
+use crate::motion::{MotionClock, OverlayPhase, OverlayTransition};
 use crate::theme::GlassTier;
 
 /// Callback invoked when a [`Popover`]'s open state changes.
@@ -19,68 +21,141 @@ pub type PopoverContentBuilder = Rc<dyn Fn(&Entity<PopoverState>, &mut Window, &
 /// Builder configuring a [`PopupMenu`] opened by a [`DropdownMenu`].
 pub type DropdownMenuBuilder = Rc<dyn Fn(PopupMenu, &mut Window, &mut App) -> PopupMenu>;
 
+type PopoverUnmountHandler = Rc<dyn Fn(&mut Window, &mut App)>;
+
 const POPOVER_OVERLAY_PRIORITY: usize = 10;
 const POPOVER_GAP_PX: f32 = 4.0;
 const POPOVER_VIEWPORT_MARGIN_PX: f32 = 8.0;
+const POPOVER_MOTION_GLIDE_PX: f32 = 6.0;
 
 /// Persistent state backing an uncontrolled or controlled [`Popover`].
 pub struct PopoverState {
-    open: bool,
+    transition: OverlayTransition,
+    clock: MotionClock,
     anchor_bounds: Option<Bounds<Pixels>>,
     focus_handle: FocusHandle,
+    restore_focus: Option<FocusHandle>,
     on_open_change: Option<PopoverOpenChangeHandler>,
+    on_unmount: Option<PopoverUnmountHandler>,
 }
 
 impl PopoverState {
     /// Creates a closed popover state entity.
     pub fn new(cx: &mut Context<Self>) -> Self {
+        let motion = current_motion_config(cx);
         Self {
-            open: false,
+            transition: OverlayTransition::closed(motion.resolve_spring()),
+            clock: MotionClock::new(),
             anchor_bounds: None,
             focus_handle: cx.focus_handle(),
+            restore_focus: None,
             on_open_change: None,
+            on_unmount: None,
         }
     }
 
-    /// Returns whether the popover is currently open.
+    /// Returns whether the popover is logically open (`Entering` or `Open`).
     pub fn is_open(&self) -> bool {
-        self.open
+        self.transition.is_logical_open()
     }
 
-    /// Closes the popover and notifies any `on_open_change` listener.
+    /// Returns the current lifecycle phase of the popover transition.
+    pub fn phase(&self) -> OverlayPhase {
+        self.transition.phase()
+    }
+
+    /// Returns `true` while the popover is mounted (`Entering`, `Open`, or `Exiting`).
+    pub fn is_mounted(&self) -> bool {
+        self.transition.is_mounted()
+    }
+
+    /// Closes the popover (animating out unless reduced motion is active) and notifies any
+    /// `on_open_change` listener. Duplicate calls while already `Exiting` or `Closed` are ignored.
     pub fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.open {
+        let motion = current_motion_config(cx);
+        let os_reduce = cx.reduce_motion();
+        if !self.transition.close(motion, os_reduce) {
             return;
         }
-        self.open = false;
+
         let handler = self.on_open_change.clone();
         if let Some(cb) = handler {
             cb(&false, window, cx);
         }
         cx.emit(DismissEvent);
+
+        if !self.transition.is_mounted() {
+            let overlay_focus = self.focus_handle.clone();
+            let restore = self.restore_focus.take();
+            let on_unmount = self.on_unmount.clone();
+            restore_overlay_focus(&overlay_focus, restore, window, cx);
+            if let Some(cb) = on_unmount {
+                cb(window, cx);
+            }
+        }
+        window.refresh();
         cx.notify();
     }
 
     /// Sets the open state explicitly and notifies any `on_open_change` listener.
     pub fn set_open(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.open == open {
+        if !open {
+            self.dismiss(window, cx);
             return;
         }
-        self.open = open;
+        if self.transition.is_logical_open() {
+            return;
+        }
+
+        let motion = current_motion_config(cx);
+        let os_reduce = cx.reduce_motion();
+        if self.transition.phase() == OverlayPhase::Closed {
+            self.restore_focus = window.focused(cx);
+        }
+        self.transition.open(motion, os_reduce);
+
         let handler = self.on_open_change.clone();
         if let Some(cb) = handler {
-            cb(&open, window, cx);
+            cb(&true, window, cx);
         }
-        if !open {
-            cx.emit(DismissEvent);
-        }
+        window.refresh();
         cx.notify();
     }
 
-    /// Toggles the open state and notifies any `on_open_change` listener.
+    /// Toggles the logical open state and notifies any `on_open_change` listener.
     pub fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let next = !self.open;
+        let next = !self.is_open();
         self.set_open(next, window, cx);
+    }
+
+    fn sync_controlled_open(
+        &mut self,
+        open: bool,
+        window: &mut Window,
+        cx: &App,
+    ) -> Option<(FocusHandle, Option<FocusHandle>, Option<PopoverUnmountHandler>)> {
+        let motion = current_motion_config(cx);
+        let os_reduce = cx.reduce_motion();
+        if open && !self.transition.is_logical_open() {
+            if self.transition.phase() == OverlayPhase::Closed {
+                self.restore_focus = window.focused(cx);
+            }
+            self.transition.open(motion, os_reduce);
+            None
+        } else if !open && self.transition.is_logical_open() {
+            self.transition.close(motion, os_reduce);
+            if !self.transition.is_mounted() {
+                Some((
+                    self.focus_handle.clone(),
+                    self.restore_focus.take(),
+                    self.on_unmount.clone(),
+                ))
+            } else {
+                None
+            }
+        } else {
+            None
+        }
     }
 }
 
@@ -91,6 +166,20 @@ impl Focusable for PopoverState {
 }
 
 impl EventEmitter<DismissEvent> for PopoverState {}
+
+/// Computes the subtle directional glide offset (`±6px → 0px`) for an anchored [`Popover`]
+/// at spring `progress`.
+pub fn resolve_popover_motion_offset(anchor: Anchor, progress: f32) -> Point<Pixels> {
+    let travel = (1.0 - progress) * POPOVER_MOTION_GLIDE_PX;
+    match anchor {
+        Anchor::TopLeft | Anchor::TopCenter | Anchor::TopRight => point(px(0.0), px(-travel)),
+        Anchor::BottomLeft | Anchor::BottomCenter | Anchor::BottomRight => {
+            point(px(0.0), px(travel))
+        }
+        Anchor::LeftCenter => point(px(-travel), px(0.0)),
+        Anchor::RightCenter => point(px(travel), px(0.0)),
+    }
+}
 
 /// Computes the screen-space anchor point for a popover relative to its trigger bounds.
 pub fn resolve_popover_anchor_position(bounds: Bounds<Pixels>, anchor: Anchor) -> Point<Pixels> {
@@ -122,6 +211,7 @@ pub struct Popover {
     trigger: Option<AnyElement>,
     content: Option<PopoverContentBuilder>,
     on_open_change: Option<PopoverOpenChangeHandler>,
+    on_unmount: Option<PopoverUnmountHandler>,
 }
 
 impl Popover {
@@ -138,6 +228,7 @@ impl Popover {
             trigger: None,
             content: None,
             on_open_change: None,
+            on_unmount: None,
         }
     }
 
@@ -218,6 +309,14 @@ impl Popover {
         self.content = Some(Rc::new(builder));
         self
     }
+
+    pub(crate) fn on_unmount(
+        mut self,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_unmount = Some(Rc::new(handler));
+        self
+    }
 }
 
 impl RenderOnce for Popover {
@@ -227,17 +326,47 @@ impl RenderOnce for Popover {
 
         let controlled_open = self.controlled_open;
         let on_open_change = self.on_open_change.clone();
-        state.update(cx, |s, _cx| {
-            s.on_open_change = on_open_change.clone();
-            if let Some(open) = controlled_open {
-                s.open = open;
-            }
-        });
+        let on_unmount = self.on_unmount.clone();
+        let motion = current_motion_config(cx);
 
-        let (is_open, anchor_bounds, focus_handle) = {
-            let s = state.read(cx);
-            (s.open, s.anchor_bounds, s.focus_handle.clone())
-        };
+        let (is_logical_open, is_mounted, progress, anchor_bounds, focus_handle, unmount_completion) =
+            state.update(cx, |s, cx| {
+                s.on_open_change = on_open_change.clone();
+                s.on_unmount = on_unmount.clone();
+
+                let mut completion = None;
+                if let Some(open) = controlled_open {
+                    completion = s.sync_controlled_open(open, window, cx);
+                }
+
+                s.transition.sync_config(motion);
+                let mut springs = [s.transition.spring_mut()];
+                s.clock
+                    .tick_with_preference(&mut springs, motion.animations, window, cx);
+                if s.transition.sync_phase_after_tick() && completion.is_none() {
+                    completion = Some((
+                        s.focus_handle.clone(),
+                        s.restore_focus.take(),
+                        s.on_unmount.clone(),
+                    ));
+                }
+
+                (
+                    s.transition.is_logical_open(),
+                    s.transition.is_mounted(),
+                    s.transition.progress(),
+                    s.anchor_bounds,
+                    s.focus_handle.clone(),
+                    completion,
+                )
+            });
+
+        if let Some((overlay_focus, restore, unmount_cb)) = unmount_completion {
+            restore_overlay_focus(&overlay_focus, restore, window, cx);
+            if let Some(cb) = unmount_cb {
+                cb(window, cx);
+            }
+        }
 
         let bounds_state = state.clone();
         let bounds_tracker = canvas(
@@ -253,19 +382,19 @@ impl RenderOnce for Popover {
 
         let parent_view_id = window.current_view();
         let toggle_state = state.clone();
-        let open_at_render = is_open;
+        let open_at_render = is_logical_open;
         let trigger_wrapper = div()
             .id((self.id.clone(), "trigger"))
             .relative()
             .on_mouse_down(MouseButton::Left, move |_event, window, cx| {
                 window.prevent_default();
                 cx.stop_propagation();
-                if toggle_state.read(cx).open != open_at_render {
+                if toggle_state.read(cx).is_open() != open_at_render {
                     cx.notify(parent_view_id);
                     return;
                 }
                 if controlled_open.is_some() {
-                    let next = !toggle_state.read(cx).open;
+                    let next = !toggle_state.read(cx).is_open();
                     let cb = toggle_state.read(cx).on_open_change.clone();
                     if let Some(handler) = cb {
                         handler(&next, window, cx);
@@ -278,32 +407,37 @@ impl RenderOnce for Popover {
             .child(bounds_tracker)
             .when_some(self.trigger, |el, trigger| el.child(trigger));
 
-        let overlay = if is_open {
+        let overlay = if is_mounted {
             if let Some(content_builder) = self.content {
                 let inner_content = content_builder(&state, window, cx);
-                let pos = anchor_bounds
+                let base_pos = anchor_bounds
                     .map(|b| resolve_popover_anchor_position(b, self.anchor))
                     .unwrap_or_else(|| point(px(16.0), px(48.0)));
+                let motion_offset = resolve_popover_motion_offset(self.anchor, progress);
+                let pos = point(base_pos.x + motion_offset.x, base_pos.y + motion_offset.y);
+                let opacity = progress.clamp(0.0, 1.0);
 
                 let dismiss_on_esc = state.clone();
                 let dismiss_on_out = state.clone();
                 let mut panel_inner = div()
                     .id((self.id.clone(), "panel"))
-                    .occlude()
                     .track_focus(&focus_handle)
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                        cx.stop_propagation();
-                    })
-                    .on_key_down(move |event, window, cx| {
-                        if event.keystroke.key == "escape" {
-                            cx.stop_propagation();
-                            dismiss_on_esc.update(cx, |s, cx| s.dismiss(window, cx));
-                            cx.notify(parent_view_id);
-                        }
+                    .when(is_logical_open, |el| {
+                        el.occlude()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                cx.stop_propagation();
+                            })
+                            .on_key_down(move |event, window, cx| {
+                                if event.keystroke.key == "escape" {
+                                    cx.stop_propagation();
+                                    dismiss_on_esc.update(cx, |s, cx| s.dismiss(window, cx));
+                                    cx.notify(parent_view_id);
+                                }
+                            })
                     })
                     .child(inner_content);
 
-                if self.overlay_closable {
+                if is_logical_open && self.overlay_closable {
                     panel_inner = panel_inner.on_mouse_down_out(move |_event, window, cx| {
                         dismiss_on_out.update(cx, |s, cx| s.dismiss(window, cx));
                         cx.notify(parent_view_id);
@@ -312,11 +446,13 @@ impl RenderOnce for Popover {
 
                 let panel: AnyElement = if self.glass_chrome {
                     GlassSurface::with_tier(GlassTier::Elevated)
+                        .lift(opacity)
                         .p(self.padding)
+                        .opacity(opacity.max(0.01))
                         .child(panel_inner)
                         .into_any_element()
                 } else {
-                    panel_inner.into_any_element()
+                    panel_inner.opacity(opacity.max(0.01)).into_any_element()
                 };
 
                 let anchored_panel = anchored()
@@ -387,6 +523,7 @@ impl RenderOnce for DropdownMenu {
                 _dismiss_sub: None,
             },
         );
+        let holder_for_reopen = holder.clone();
         let holder_for_toggle = holder.clone();
         let holder_for_content = holder.clone();
         let builder = self.builder.clone();
@@ -396,13 +533,21 @@ impl RenderOnce for DropdownMenu {
             .frameless()
             .p_0()
             .trigger(self.trigger)
-            .on_open_change(move |open, _window, cx| {
-                if !*open {
-                    holder_for_toggle.update(cx, |h, _cx| {
-                        h.menu = None;
-                        h._dismiss_sub = None;
-                    });
+            .on_open_change(move |open, window, cx| {
+                if *open
+                    && let Some(menu) = holder_for_reopen.read(cx).menu.clone()
+                {
+                    let menu_focus = menu.focus_handle(cx);
+                    if !menu_focus.is_focused(window) && !menu_focus.contains_focused(window, cx) {
+                        menu_focus.focus(window, cx);
+                    }
                 }
+            })
+            .on_unmount(move |_window, cx| {
+                holder_for_toggle.update(cx, |h, _cx| {
+                    h.menu = None;
+                    h._dismiss_sub = None;
+                });
             })
             .content(move |popover_state, window, cx| {
                 let existing = holder_for_content.read(cx).menu.clone();

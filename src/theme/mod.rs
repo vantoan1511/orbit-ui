@@ -177,6 +177,13 @@ impl OrbitTheme {
         next
     }
 
+    /// Returns a clone with updated [`MotionConfig`] (`MotionPreference`, `SpringCharacter`, `MotionSpeed`).
+    pub fn with_motion_config(&self, motion: MotionConfig) -> Self {
+        let mut next = self.clone();
+        next.motion = motion;
+        next
+    }
+
     /// Returns a clone whose accent ramp and `on_accent` contrast derive from `accent_hex`.
     pub fn with_accent_hex(&self, accent_hex: u32) -> Self {
         let mut next = self.clone();

@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use gpui::{AnyElement, App, Entity, SharedString, Window, div, prelude::*};
-use orbit_ui::{InputState, OrbitTheme, SelectState, create_input_state};
+use orbit_ui::{InputState, MotionConfig, OrbitTheme, SelectState, create_input_state};
 
 use crate::catalog::{PageId, PageTab, page_api_sections};
 use crate::chrome::PageSelectHandler;
@@ -22,6 +22,7 @@ pub type StateActionHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 pub type TabIdHandler = Rc<dyn Fn(SharedString, &mut Window, &mut App)>;
 pub type FloatValueHandler = Rc<dyn Fn(f32, &mut Window, &mut App)>;
 pub type BoolValueHandler = Rc<dyn Fn(bool, &mut Window, &mut App)>;
+pub type MotionConfigHandler = Rc<dyn Fn(MotionConfig, &mut Window, &mut App)>;
 
 pub struct DemoStates {
     pub button_click_count: usize,
@@ -124,6 +125,9 @@ pub struct PageCallbacks {
     pub on_open_dialog: StateActionHandler,
     pub on_open_alert_dialog: StateActionHandler,
     pub on_open_settings_modal: StateActionHandler,
+    pub on_open_sheet_right: StateActionHandler,
+    pub on_open_sheet_left: StateActionHandler,
+    pub on_motion_config_change: MotionConfigHandler,
 }
 
 pub struct PageContext<'a> {
@@ -248,6 +252,9 @@ mod tests {
             on_open_dialog: Rc::new(|_, _| {}),
             on_open_alert_dialog: Rc::new(|_, _| {}),
             on_open_settings_modal: Rc::new(|_, _| {}),
+            on_open_sheet_right: Rc::new(|_, _| {}),
+            on_open_sheet_left: Rc::new(|_, _| {}),
+            on_motion_config_change: Rc::new(|_, _, _| {}),
         }
     }
 

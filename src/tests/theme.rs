@@ -36,6 +36,17 @@ fn test_orbit_theme_toggle_polarity_and_with_mode() {
     let system_light = dark.with_mode(ThemeMode::System, WindowAppearance::VibrantLight);
     assert!(!system_light.is_dark);
     assert_eq!(system_light.mode, ThemeMode::System);
+
+    let custom_motion = crate::motion::MotionConfig {
+        animations: crate::motion::MotionPreference::Off,
+        character: crate::motion::SpringCharacter::Calm,
+        speed: crate::motion::MotionSpeed::Snappy,
+    };
+    let with_motion = dark.with_motion_config(custom_motion);
+    assert_eq!(with_motion.motion, custom_motion);
+    assert_eq!(with_motion.is_dark, dark.is_dark);
+    assert_eq!(with_motion.surface.bg_app, dark.surface.bg_app);
+    assert_eq!(with_motion.glass_config, dark.glass_config);
 }
 
 #[gpui::test]
