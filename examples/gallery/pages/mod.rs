@@ -9,7 +9,9 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use gpui::{AnyElement, App, Entity, SharedString, Window, div, prelude::*};
-use orbit_ui::{InputState, MotionConfig, OrbitTheme, SelectState, create_input_state};
+use orbit_ui::{
+    CommandState, InputState, MotionConfig, OrbitTheme, SelectState, create_input_state,
+};
 
 use crate::catalog::{PageId, PageTab, page_api_sections};
 use crate::chrome::PageSelectHandler;
@@ -48,6 +50,7 @@ pub struct DemoStates {
     pub switch_spring_value: f32,
     pub checkbox_checked: bool,
     pub overlay_select: Entity<SelectState>,
+    pub motion_command: Entity<CommandState>,
     pub modal_auto_updates: bool,
 }
 
@@ -65,6 +68,7 @@ impl DemoStates {
                 cx,
             )
         });
+        let motion_command = cx.new(|cx| CommandState::new(window, cx));
         Self {
             button_click_count: 0,
             button_loading: false,
@@ -89,6 +93,7 @@ impl DemoStates {
             switch_spring_value: 1.0,
             checkbox_checked: true,
             overlay_select,
+            motion_command,
             modal_auto_updates: true,
         }
     }

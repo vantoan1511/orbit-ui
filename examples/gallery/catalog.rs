@@ -1123,10 +1123,12 @@ const TOC_MOTION_EXAMPLES: &[TocItem] = &[
     TocItem { id: "preview", label: "Interactive Spring Lab", child_index: 1, indent: false },
     TocItem { id: "usage", label: "Usage", child_index: 2, indent: false },
     TocItem { id: "presets", label: "Spring Presets", child_index: 3, indent: true },
+    TocItem { id: "hover-highlight", label: "Gliding Hover Highlight", child_index: 4, indent: true },
 ];
 
 const TOC_MOTION_API: &[TocItem] = &[
     TocItem { id: "motion-types", label: "SpringValue & Clock", child_index: 1, indent: false },
+    TocItem { id: "hover-highlight-api", label: "HoverHighlight & Group", child_index: 2, indent: false },
 ];
 
 const TOC_SEGMENTED_EXAMPLES: &[TocItem] = &[
@@ -2395,6 +2397,36 @@ const API_MOTION: &[ApiSection] = &[
                 signature: "fn(&mut self, &mut [&mut SpringValue], MotionPreference, &Window, &App) -> bool",
                 default_value: "System",
                 description: "Steps active springs once per frame and snaps when reduced motion is active.",
+            },
+            ApiRow {
+                name: "MotionClock::tick_for_view",
+                signature: "fn(&mut self, &mut [&mut SpringValue], MotionPreference, EntityId, &Window, &App) -> bool",
+                default_value: "System",
+                description: "Steps springs and notifies an explicit target view on the next frame (safe in deferred overlays).",
+            },
+        ],
+    },
+    ApiSection {
+        id: "hover-highlight-api",
+        title: "HoverHighlight & HoverHighlightGroup",
+        rows: &[
+            ApiRow {
+                name: "HoverHighlight / HoverHighlightRect / HoverHighlightPhase",
+                signature: "5-spring (x, y, width, height, opacity) state machine",
+                default_value: "Hidden",
+                description: "Snaps geometry on first entry (never flying from (0,0)), glides with preserved momentum, and fades out in place on leave.",
+            },
+            ApiRow {
+                name: "HoverHighlightGroup::use_keyed / from_state",
+                signature: "fn(id, &mut Window, &mut App) -> Self",
+                default_value: "clear_on_leave(true)",
+                description: "Ergonomic GPUI container helper painting a scroll-invariant gliding pill behind tracked rows.",
+            },
+            ApiRow {
+                name: ".container / .track_item / .track_item_with_hover / .sync_target",
+                signature: "Fluent builder + single-on_hover item tracker",
+                default_value: "theme.surface.bg_hover",
+                description: "Wires hover & keyboard highlight tracking without duplicate GPUI on_hover listeners.",
             },
         ],
     },

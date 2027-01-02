@@ -1,10 +1,11 @@
 use std::rc::Rc;
 
-use gpui::{AnyElement, FontWeight, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, App, FontWeight, SharedString, Window, div, prelude::*, px};
 use orbit_ui::{
-    Badge, Button, ButtonSize, ButtonVariant, GlassSurface, GlassTier, SegmentOption,
-    SegmentedControl, SettingRow, Slider, SliderVariant, StatusTone, Switch, apply_text_step, lerp,
-    rgba_hex,
+    Badge, Button, ButtonSize, ButtonVariant, CommandGroup, CommandItem, CommandList, GlassSurface,
+    GlassTier, HoverHighlightGroup, MotionPreference, MotionSpeed, OrbitTheme, SegmentOption,
+    SegmentedControl, SettingRow, Slider, SliderVariant, SpringCharacter, StatusTone, Switch,
+    apply_text_step, lerp, rgba_hex,
 };
 
 use crate::pages::{FloatValueHandler, PageContext};
@@ -242,7 +243,222 @@ pub fn render_motion(pctx: &PageContext<'_>) -> Vec<AnyElement> {
             "let cfg = MotionConfig {\n    animations: MotionPreference::System,\n    character: SpringCharacter::Springy,\n    speed: MotionSpeed::Normal,\n}.resolve_spring();",
             presets,
         ),
+        pctx.example_section(
+            "Gliding Hover Highlight",
+            Some("Reusable spring-gliding highlight pill backed by HoverHighlightGroup — works across scrollable custom lists, PopupMenu, Select, CommandList, and SettingsLayout."),
+            "motion-hover-highlight",
+            "let highlight = HoverHighlightGroup::use_keyed(\"nav-list\", window, cx)\n    .color(theme.surface.bg_hover)\n    .radius(theme.radius.control);\nlet mut inner = highlight.container(div().id(\"items\").flex().flex_col().gap(px(2.0)));\nfor (idx, label) in items.iter().enumerate() {\n    inner = inner.child(highlight.track_item(idx as u64, row(label)));\n}",
+            render_hover_highlight_demo(pctx),
+        ),
     ]
+}
+
+#[derive(IntoElement)]
+struct MotionHighlightListDemo;
+
+impl RenderOnce for MotionHighlightListDemo {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = OrbitTheme::get(cx).clone();
+        let highlight = HoverHighlightGroup::use_keyed("motion-demo-list", window, cx)
+            .color(theme.accent.selection)
+            .radius(theme.radius.control)
+            .clear_on_leave(true);
+
+        let items = [
+            ("Cluster Overview", "12 nodes healthy"),
+            ("Pods & Workloads", "48 running"),
+            ("Services & Ingress", "9 routes"),
+            ("ConfigMaps & Secrets", "24 entries"),
+            ("Persistent Volumes", "6 bound"),
+            ("Node Metrics", "CPU 34%"),
+            ("Events & Audit Log", "Live tail"),
+            ("RBAC & Policies", "3 roles"),
+        ];
+
+        let mut inner = highlight.container(
+            div()
+                .id("gallery-motion-hover-list-inner")
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(2.0)),
+        );
+
+        for (idx, (title, meta)) in items.into_iter().enumerate() {
+            let row = div()
+                .id(("gallery-motion-hover-row", idx))
+                .w_full()
+                .px(px(10.0))
+                .py(px(7.0))
+                .rounded(theme.radius.control)
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .cursor_pointer()
+                .child(
+                    apply_text_step(div(), theme.typography.size_xs)
+                        .font(theme.typography.ui_font(FontWeight::MEDIUM))
+                        .text_color(theme.text.primary)
+                        .child(title),
+                )
+                .child(
+                    apply_text_step(div(), theme.typography.size_2xs)
+                        .text_color(theme.text.muted)
+                        .child(meta),
+                );
+            inner = inner.child(highlight.track_item(idx as u64, row));
+        }
+
+        GlassSurface::with_tier(GlassTier::Subtle)
+            .p(px(6.0))
+            .w(px(280.0))
+            .child(
+                div()
+                    .id("gallery-motion-hover-list")
+                    .debug_selector(|| "gallery-motion-hover-list".to_string())
+                    .w_full()
+                    .h(px(196.0))
+                    .overflow_y_scroll()
+                    .child(inner),
+            )
+    }
+}
+
+fn render_hover_highlight_demo(pctx: &PageContext<'_>) -> AnyElement {
+    let theme = pctx.theme;
+    let motion = theme.motion;
+
+    let anim_id = match motion.animations {
+        MotionPreference::System => "system",
+        MotionPreference::On => "on",
+        MotionPreference::Off => "off",
+    };
+    let char_id = match motion.character {
+        SpringCharacter::Springy => "springy",
+        SpringCharacter::Calm => "calm",
+    };
+    let speed_id = match motion.speed {
+        MotionSpeed::Relaxed => "relaxed",
+        MotionSpeed::Normal => "normal",
+        MotionSpeed::Snappy => "snappy",
+    };
+
+    let on_anim_change = Rc::clone(&pctx.callbacks.on_motion_config_change);
+    let on_char_change = Rc::clone(&pctx.callbacks.on_motion_config_change);
+    let on_speed_change = Rc::clone(&pctx.callbacks.on_motion_config_change);
+
+    let motion_strip = div()
+        .w_full()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(theme.spacing.sm)
+        .child(
+            apply_text_step(div(), theme.typography.size_xs)
+                .font(theme.typography.ui_font(FontWeight::MEDIUM))
+                .text_color(theme.text.secondary)
+                .child("Motion:"),
+        )
+        .child(
+            SegmentedControl::new(
+                "gallery-motion-pill-anim",
+                anim_id,
+                [
+                    SegmentOption::new("system", "System"),
+                    SegmentOption::new("on", "On"),
+                    SegmentOption::new("off", "Off"),
+                ],
+            )
+            .on_select(move |id: &SharedString, window, cx| {
+                let mut next = motion;
+                next.animations = match id.as_ref() {
+                    "on" => MotionPreference::On,
+                    "off" => MotionPreference::Off,
+                    _ => MotionPreference::System,
+                };
+                on_anim_change(next, window, cx);
+            }),
+        )
+        .child(
+            SegmentedControl::new(
+                "gallery-motion-pill-char",
+                char_id,
+                [
+                    SegmentOption::new("springy", "Springy"),
+                    SegmentOption::new("calm", "Calm"),
+                ],
+            )
+            .on_select(move |id: &SharedString, window, cx| {
+                let mut next = motion;
+                next.character = match id.as_ref() {
+                    "calm" => SpringCharacter::Calm,
+                    _ => SpringCharacter::Springy,
+                };
+                on_char_change(next, window, cx);
+            }),
+        )
+        .child(
+            SegmentedControl::new(
+                "gallery-motion-pill-speed",
+                speed_id,
+                [
+                    SegmentOption::new("relaxed", "Relaxed"),
+                    SegmentOption::new("normal", "Normal"),
+                    SegmentOption::new("snappy", "Snappy"),
+                ],
+            )
+            .on_select(move |id: &SharedString, window, cx| {
+                let mut next = motion;
+                next.speed = match id.as_ref() {
+                    "relaxed" => MotionSpeed::Relaxed,
+                    "snappy" => MotionSpeed::Snappy,
+                    _ => MotionSpeed::Normal,
+                };
+                on_speed_change(next, window, cx);
+            }),
+        );
+
+    let command_demo = div()
+        .debug_selector(|| "gallery-motion-command-list".to_string())
+        .child(
+            CommandList::new(&pctx.demos.motion_command)
+                .id("gallery-motion-command")
+                .w(px(300.0))
+                .max_h(px(172.0))
+                .group(
+                    CommandGroup::new()
+                        .label("Workloads")
+                        .item(CommandItem::new().label("Scale Deployment").keywords(["replicas", "pods"]))
+                        .item(CommandItem::new().label("Restart Rollout").keywords(["deploy", "rollout"])),
+                )
+                .group(
+                    CommandGroup::new()
+                        .label("Diagnostics")
+                        .item(CommandItem::new().label("Stream Pod Logs").keywords(["logs", "tail"]))
+                        .item(CommandItem::new().label("Port Forward Service").keywords(["tunnel", "net"])),
+                ),
+        );
+
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(theme.spacing.md)
+        .child(motion_strip)
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_start()
+                .gap(theme.spacing.md)
+                .child(MotionHighlightListDemo)
+                .child(command_demo),
+        )
+        .into_any_element()
 }
 
 pub fn render_segmented(pctx: &PageContext<'_>) -> Vec<AnyElement> {

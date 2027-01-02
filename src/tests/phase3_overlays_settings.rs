@@ -875,3 +875,102 @@ fn test_overlay_root_close_all_dialogs_restores_original_host_focus_in_lifo_orde
         );
     });
 }
+
+#[gpui::test]
+fn test_settings_layout_sidebar_hover_highlight_and_scroll_alignment(cx: &mut TestAppContext) {
+    struct SettingsHarness;
+
+    impl gpui::Render for SettingsHarness {
+        fn render(
+            &mut self,
+            _window: &mut gpui::Window,
+            _cx: &mut gpui::Context<Self>,
+        ) -> impl gpui::IntoElement {
+            let pages: Vec<SettingsPage> = [
+                "General",
+                "Appearance",
+                "Motion",
+                "Shortcuts",
+                "Network",
+                "Storage",
+                "Security",
+                "Advanced",
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(idx, title)| {
+                let mut page = SettingsPage::new(title).group(
+                    SettingsGroup::new()
+                        .title(title)
+                        .item(SettingsItem::new(
+                            format!("{title} toggle"),
+                            SettingsField::switch(|_| true, |_, _| {}),
+                        )),
+                );
+                if idx == 0 {
+                    page = page.default_open(true);
+                }
+                page
+            })
+            .collect();
+            let layout = SettingsLayout::new("settings-hover-test").pages(pages);
+            div().w(px(760.0)).h(px(220.0)).child(layout)
+        }
+    }
+
+    cx.update(|cx| {
+        crate::init(cx);
+        let theme = OrbitTheme::dark().with_motion_config(crate::MotionConfig {
+            animations: MotionPreference::On,
+            character: crate::SpringCharacter::Calm,
+            speed: crate::MotionSpeed::Snappy,
+        });
+        crate::set_theme(theme, cx);
+    });
+
+    let (_view, visual_cx) = cx.add_window_view(|_window, _cx| SettingsHarness);
+
+    visual_cx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+
+    // Verify the highlight-wrapped inner nav container and sidebar page rows are laid out.
+    let Some(inner_bounds) = visual_cx.debug_bounds("orbit-settings-nav-inner") else {
+        panic!("expected orbit-settings-nav-inner highlight container bounds");
+    };
+    let Some(appearance_bounds) = visual_cx.debug_bounds("settings-nav-appearance") else {
+        panic!("expected settings-nav-appearance row bounds");
+    };
+    assert!(inner_bounds.size.height > px(220.0), "8 pages should overflow 220px sidebar");
+
+    // Hover Appearance row, then click to switch active page.
+    visual_cx.simulate_mouse_move(appearance_bounds.center(), None, gpui::Modifiers::default());
+    visual_cx.run_until_parked();
+    visual_cx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+
+    visual_cx.simulate_click(appearance_bounds.center(), gpui::Modifiers::default());
+    visual_cx.run_until_parked();
+    visual_cx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+
+    // Switch to reduced motion Off and hover General: must snap cleanly with zero panic.
+    let Some(general_bounds) = visual_cx.debug_bounds("settings-nav-general") else {
+        panic!("expected settings-nav-general row bounds");
+    };
+    visual_cx.update(|_window, cx| {
+        let theme = OrbitTheme::get(cx).with_motion_config(crate::MotionConfig {
+            animations: MotionPreference::Off,
+            character: crate::SpringCharacter::Calm,
+            speed: crate::MotionSpeed::Snappy,
+        });
+        crate::set_theme(theme, cx);
+    });
+    visual_cx.simulate_mouse_move(general_bounds.center(), None, gpui::Modifiers::default());
+    visual_cx.run_until_parked();
+    visual_cx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+}

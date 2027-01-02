@@ -10,6 +10,7 @@ pub mod description_list;
 pub mod empty_state;
 pub mod form;
 pub mod glass;
+pub mod hover_highlight;
 pub mod input;
 pub mod kbd;
 pub mod menu;

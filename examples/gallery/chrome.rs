@@ -5,9 +5,9 @@ use gpui::{
     div, prelude::*, px,
 };
 use orbit_ui::{
-    Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, GlassBackgroundMode, InputSize,
-    InputState, OrbitTheme, SearchInput, StatusDot, StatusTone, TabItem, TabVariant, Tabs, Tooltip,
-    apply_text_step, rgba_hex,
+    Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, GlassBackgroundMode,
+    HoverHighlightGroup, InputSize, InputState, OrbitTheme, SearchInput, StatusDot, StatusTone,
+    TabItem, TabVariant, Tabs, Tooltip, apply_text_step, rgba_hex,
 };
 
 use crate::catalog::{CatalogEntry, PageId, PageTab, TocItem, filter_catalog};
@@ -189,26 +189,35 @@ pub fn render_sidebar(
     sidebar_scroll: &ScrollHandle,
     on_select_page: PageSelectHandler,
     on_clear_search: SimpleActionHandler,
-    theme: &OrbitTheme,
-    cx: &App,
+    window: &mut Window,
+    cx: &mut App,
 ) -> AnyElement {
+    let theme = OrbitTheme::get(cx).clone();
     let query = search_state.read(cx).value().clone();
     let grouped = filter_catalog(query.as_ref());
 
-    let mut list = div()
-        .id("gallery-sidebar-scroll")
-        .flex_1()
-        .min_h_0()
-        .overflow_y_scroll()
-        .track_scroll(sidebar_scroll)
-        .px(theme.spacing.sm)
-        .py(theme.spacing.md)
-        .flex()
-        .flex_col()
-        .gap(theme.spacing.lg);
+    let hover_bg = if theme.is_dark {
+        rgba_hex(0xffffff, 0.08)
+    } else {
+        rgba_hex(0x0f172a, 0.06)
+    };
+    let highlight = HoverHighlightGroup::use_keyed("gallery-sidebar-hover", window, cx)
+        .color(hover_bg)
+        .radius(theme.control_radius())
+        .clear_on_leave(true);
+
+    let mut inner_list = highlight.container(
+        div()
+            .id("gallery-sidebar-inner")
+            .debug_selector(|| "gallery-sidebar-inner".to_string())
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(theme.spacing.lg),
+    );
 
     if grouped.is_empty() {
-        list = list.child(
+        inner_list = inner_list.child(
             div()
                 .w_full()
                 .px(theme.spacing.sm)
@@ -259,11 +268,6 @@ pub fn render_sidebar(
                 let slug = entry.id.slug();
                 let debug_id = format!("gallery-nav-{slug}");
                 let on_select = Rc::clone(&on_select_page);
-                let hover_bg = if theme.is_dark {
-                    rgba_hex(0xffffff, 0.08)
-                } else {
-                    rgba_hex(0x0f172a, 0.06)
-                };
 
                 let mut item = div()
                     .id(format!("nav-item-{slug}"))
@@ -298,7 +302,6 @@ pub fn render_sidebar(
                 } else {
                     item = item
                         .border_color(gpui::rgba(0))
-                        .hover(move |s| s.bg(hover_bg))
                         .child(
                             apply_text_step(
                                 div()
@@ -310,12 +313,22 @@ pub fn render_sidebar(
                         );
                 }
 
-                section = section.child(item);
+                section = section.child(highlight.track_item(entry.id as u64, item));
             }
 
-            list = list.child(section);
+            inner_list = inner_list.child(section);
         }
     }
+
+    let list = div()
+        .id("gallery-sidebar-scroll")
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .track_scroll(sidebar_scroll)
+        .px(theme.spacing.sm)
+        .py(theme.spacing.md)
+        .child(inner_list);
 
     let sidebar_bg = if theme.is_dark {
         rgba_hex(0xffffff, 0.035)
@@ -542,8 +555,7 @@ mod tests {
         }
 
         impl Render for SidebarHarness {
-            fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-                let theme = OrbitTheme::get(cx).clone();
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
                 let entity_for_select = cx.entity().clone();
                 let on_select: PageSelectHandler = Rc::new(move |page, _window, cx| {
                     entity_for_select.update(cx, |this, cx| {
@@ -565,7 +577,7 @@ mod tests {
                     &self.sidebar_scroll,
                     on_select,
                     on_clear,
-                    &theme,
+                    window,
                     cx,
                 ))
             }

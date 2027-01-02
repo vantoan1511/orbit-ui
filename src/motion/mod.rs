@@ -1,12 +1,15 @@
 use std::time::Instant;
 
-use gpui::{App, Rgba, Window};
+use gpui::{App, EntityId, Rgba, Window};
 
 const MAX_FRAME_DT_SECS: f32 = 0.05;
 const MAX_SUBSTEP_SECS: f32 = 1.0 / 240.0;
 const INITIAL_FRAME_DT_SECS: f32 = 1.0 / 60.0;
 const MIN_MASS: f32 = 1e-3;
 const MIN_EPSILON: f32 = 1e-5;
+const HOVER_HIGHLIGHT_GEOMETRY_EPSILON: f32 = 0.05;
+const HOVER_HIGHLIGHT_SNAP_OPACITY_THRESHOLD: f32 = 0.02;
+const HOVER_HIGHLIGHT_HIDE_OPACITY_THRESHOLD: f32 = 0.002;
 
 /// Physical parameters for a damped harmonic oscillator driving UI motion.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -463,6 +466,30 @@ impl MotionClock {
         window: &Window,
         cx: &App,
     ) -> bool {
+        self.tick_inner(springs, preference, None, window, cx)
+    }
+
+    /// Advances all `springs` using `preference` and schedules `cx.notify(target_view)` on the
+    /// next frame while any spring remains active (safe inside `deferred()` paint callbacks).
+    pub fn tick_for_view(
+        &mut self,
+        springs: &mut [&mut SpringValue],
+        preference: MotionPreference,
+        target_view: EntityId,
+        window: &Window,
+        cx: &App,
+    ) -> bool {
+        self.tick_inner(springs, preference, Some(target_view), window, cx)
+    }
+
+    fn tick_inner(
+        &mut self,
+        springs: &mut [&mut SpringValue],
+        preference: MotionPreference,
+        target_view: Option<EntityId>,
+        window: &Window,
+        cx: &App,
+    ) -> bool {
         if preference.should_reduce(cx.reduce_motion()) {
             for spring in springs.iter_mut() {
                 spring.snap_to_target();
@@ -493,12 +520,322 @@ impl MotionClock {
 
         if any_active {
             self.last_tick = Some(now);
-            window.request_animation_frame();
+            match target_view {
+                Some(view_id) => window.on_next_frame(move |_, cx| cx.notify(view_id)),
+                None => window.request_animation_frame(),
+            }
         } else {
             self.last_tick = None;
         }
 
         any_active
+    }
+}
+
+/// Local-space bounding rectangle (`x`, `y`, `width`, `height`) in logical pixels
+/// tracked by [`HoverHighlight`].
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct HoverHighlightRect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl HoverHighlightRect {
+    /// Creates a local-space highlight rectangle in logical pixels.
+    pub const fn new(x: f32, y: f32, width: f32, height: f32) -> Self {
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    /// Returns `true` when all coordinates are finite and both dimensions are positive.
+    pub fn is_valid(&self) -> bool {
+        self.x.is_finite()
+            && self.y.is_finite()
+            && self.width.is_finite()
+            && self.height.is_finite()
+            && self.width > 0.0
+            && self.height > 0.0
+    }
+}
+
+/// Visibility lifecycle phase of a [`HoverHighlight`] pill.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum HoverHighlightPhase {
+    #[default]
+    Hidden,
+    Visible,
+    FadingOut,
+}
+
+/// Interruptible spring-gliding highlight state tracking `(x, y, width, height, opacity)`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HoverHighlight {
+    phase: HoverHighlightPhase,
+    has_bounds: bool,
+    x: SpringValue,
+    y: SpringValue,
+    width: SpringValue,
+    height: SpringValue,
+    opacity: SpringValue,
+}
+
+impl HoverHighlight {
+    fn geometry_spring_config(motion: MotionConfig) -> SpringConfig {
+        let mut cfg = motion.resolve_spring();
+        cfg.epsilon = HOVER_HIGHLIGHT_GEOMETRY_EPSILON;
+        cfg
+    }
+
+    /// Creates a hidden, settled highlight initialized from `motion`.
+    pub fn new(motion: MotionConfig) -> Self {
+        let geom = Self::geometry_spring_config(motion);
+        let fade = motion.resolve_exit_spring();
+        Self {
+            phase: HoverHighlightPhase::Hidden,
+            has_bounds: false,
+            x: SpringValue::new(0.0, geom),
+            y: SpringValue::new(0.0, geom),
+            width: SpringValue::new(0.0, geom),
+            height: SpringValue::new(0.0, geom),
+            opacity: SpringValue::new(0.0, fade),
+        }
+    }
+
+    pub const fn phase(&self) -> HoverHighlightPhase {
+        self.phase
+    }
+
+    /// Current animated bounding rectangle, clamping dimensions non-negative under overshoot.
+    pub fn rect(&self) -> HoverHighlightRect {
+        HoverHighlightRect {
+            x: self.x.value(),
+            y: self.y.value(),
+            width: self.width.value().max(0.0),
+            height: self.height.value().max(0.0),
+        }
+    }
+
+    /// Active target rectangle when `Visible` with valid bounds, otherwise `None`.
+    pub fn target_rect(&self) -> Option<HoverHighlightRect> {
+        if self.phase == HoverHighlightPhase::Visible && self.has_bounds {
+            Some(HoverHighlightRect::new(
+                self.x.target(),
+                self.y.target(),
+                self.width.target(),
+                self.height.target(),
+            ))
+        } else {
+            None
+        }
+    }
+
+    /// Current highlight opacity clamped to `0.0..=1.0`.
+    pub fn opacity(&self) -> f32 {
+        self.opacity.value().clamp(0.0, 1.0)
+    }
+
+    /// Current vertical spring velocity in logical pixels per second.
+    pub fn velocity_y(&self) -> f32 {
+        self.y.velocity()
+    }
+
+    /// Returns `true` when the pill has valid bounds and non-zero visible opacity.
+    pub fn is_visible(&self) -> bool {
+        self.has_bounds
+            && self.phase != HoverHighlightPhase::Hidden
+            && self.opacity() > HOVER_HIGHLIGHT_HIDE_OPACITY_THRESHOLD
+    }
+
+    /// Returns `true` when the 4 geometry springs `(x, y, width, height)` have settled.
+    pub fn is_geometry_settled(&self) -> bool {
+        self.x.is_settled()
+            && self.y.is_settled()
+            && self.width.is_settled()
+            && self.height.is_settled()
+    }
+
+    /// Returns `true` when all 5 springs have settled at their targets.
+    pub fn is_settled(&self) -> bool {
+        self.is_geometry_settled() && self.opacity.is_settled()
+    }
+
+    /// Updates spring parameters to match `motion` without resetting position or velocity.
+    pub fn sync_config(&mut self, motion: MotionConfig) {
+        let geom = Self::geometry_spring_config(motion);
+        let fade = motion.resolve_exit_spring();
+        self.x.set_config(geom);
+        self.y.set_config(geom);
+        self.width.set_config(geom);
+        self.height.set_config(geom);
+        self.opacity.set_config(fade);
+    }
+
+    /// Sets the target item rectangle.
+    ///
+    /// On first entry or after fading below visibility, geometry snaps immediately to `rect`
+    /// while opacity fades `0 -> 1` so the pill never flies in from `(0, 0)` or a stale rect.
+    pub fn set_target(
+        &mut self,
+        rect: HoverHighlightRect,
+        motion: MotionConfig,
+        os_reduce_motion: bool,
+    ) {
+        if !rect.is_valid() {
+            return;
+        }
+
+        self.sync_config(motion);
+
+        if motion.animations.should_reduce(os_reduce_motion) {
+            self.snap_rect(rect);
+            self.opacity.snap(1.0);
+            self.phase = HoverHighlightPhase::Visible;
+            return;
+        }
+
+        let should_snap_geometry = !self.has_bounds
+            || self.phase == HoverHighlightPhase::Hidden
+            || self.opacity.value() <= HOVER_HIGHLIGHT_SNAP_OPACITY_THRESHOLD;
+
+        if should_snap_geometry {
+            self.snap_rect(rect);
+            if self.phase == HoverHighlightPhase::Hidden {
+                self.opacity.snap(0.0);
+            }
+        } else {
+            self.x.set_target(rect.x);
+            self.y.set_target(rect.y);
+            self.width.set_target(rect.width);
+            self.height.set_target(rect.height);
+        }
+
+        self.opacity.set_target(1.0);
+        self.has_bounds = true;
+        self.phase = HoverHighlightPhase::Visible;
+    }
+
+    /// Snaps geometry springs immediately to `rect` without disturbing opacity or phase.
+    pub fn snap_rect(&mut self, rect: HoverHighlightRect) {
+        if !rect.is_valid() {
+            return;
+        }
+        self.x.snap(rect.x);
+        self.y.snap(rect.y);
+        self.width.snap(rect.width);
+        self.height.snap(rect.height);
+        self.has_bounds = true;
+    }
+
+    /// Leaves geometry stationary and fades opacity to `0.0` (snapping immediately on reduced motion).
+    pub fn clear(&mut self, motion: MotionConfig, os_reduce_motion: bool) {
+        if self.phase == HoverHighlightPhase::Hidden {
+            return;
+        }
+
+        self.sync_config(motion);
+
+        if motion.animations.should_reduce(os_reduce_motion) {
+            self.opacity.snap(0.0);
+            self.phase = HoverHighlightPhase::Hidden;
+            return;
+        }
+
+        // Freeze geometry in place while fading out so leaving mid-glide never drifts.
+        self.x.snap(self.x.value());
+        self.y.snap(self.y.value());
+        self.width.snap(self.width.value());
+        self.height.snap(self.height.value());
+        self.opacity.set_target(0.0);
+
+        if self.opacity.is_settled()
+            || self.opacity.value() <= HOVER_HIGHLIGHT_HIDE_OPACITY_THRESHOLD
+        {
+            self.opacity.snap(0.0);
+            self.phase = HoverHighlightPhase::Hidden;
+        } else {
+            self.phase = HoverHighlightPhase::FadingOut;
+        }
+    }
+
+    /// Resets the highlight to a clean hidden state with no remembered bounds.
+    pub fn reset(&mut self) {
+        self.phase = HoverHighlightPhase::Hidden;
+        self.has_bounds = false;
+        self.x.snap(0.0);
+        self.y.snap(0.0);
+        self.width.snap(0.0);
+        self.height.snap(0.0);
+        self.opacity.snap(0.0);
+    }
+
+    fn sync_phase_after_tick(&mut self) {
+        if self.phase == HoverHighlightPhase::FadingOut
+            && (self.opacity.is_settled()
+                || (self.opacity.value() <= HOVER_HIGHLIGHT_HIDE_OPACITY_THRESHOLD
+                    && self.opacity.velocity() <= 0.0))
+        {
+            self.opacity.snap(0.0);
+            self.phase = HoverHighlightPhase::Hidden;
+        }
+    }
+
+    /// Deterministic single-step advance helper for simulation and unit tests.
+    /// Returns `true` while any spring remains in motion.
+    pub fn advance(
+        &mut self,
+        dt_secs: f32,
+        motion: MotionConfig,
+        os_reduce_motion: bool,
+    ) -> bool {
+        self.sync_config(motion);
+
+        if motion.animations.should_reduce(os_reduce_motion) {
+            self.x.snap_to_target();
+            self.y.snap_to_target();
+            self.width.snap_to_target();
+            self.height.snap_to_target();
+            self.opacity.snap_to_target();
+            self.sync_phase_after_tick();
+            return false;
+        }
+
+        let mut any_active = false;
+        any_active |= self.x.advance(dt_secs);
+        any_active |= self.y.advance(dt_secs);
+        any_active |= self.width.advance(dt_secs);
+        any_active |= self.height.advance(dt_secs);
+        any_active |= self.opacity.advance(dt_secs);
+        self.sync_phase_after_tick();
+        any_active && self.phase != HoverHighlightPhase::Hidden
+    }
+
+    /// Advances all 5 springs using `clock` and schedules `cx.notify(target_view)` on the next frame
+    /// while any spring remains active.
+    pub fn tick_for_view(
+        &mut self,
+        clock: &mut MotionClock,
+        motion: MotionConfig,
+        target_view: EntityId,
+        window: &Window,
+        cx: &App,
+    ) -> bool {
+        self.sync_config(motion);
+        let mut springs = [
+            &mut self.x,
+            &mut self.y,
+            &mut self.width,
+            &mut self.height,
+            &mut self.opacity,
+        ];
+        let active = clock.tick_for_view(&mut springs, motion.animations, target_view, window, cx);
+        self.sync_phase_after_tick();
+        active && self.phase != HoverHighlightPhase::Hidden
     }
 }
 

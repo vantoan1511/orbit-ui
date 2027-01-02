@@ -689,3 +689,317 @@ fn test_dropdown_menu_keeps_menu_alive_during_exit_and_cleans_up_on_unmount(
         "DropdownMenu should rebuild fresh menu after previous unmount cleanup"
     );
 }
+
+#[gpui::test]
+fn test_popup_menu_hover_highlight_tracks_keyboard_skips_disabled_and_fades_on_leave(
+    cx: &mut TestAppContext,
+) {
+    use crate::HoverHighlightPhase;
+
+    cx.update(|cx| {
+        crate::init(cx);
+        let theme = OrbitTheme::dark().with_motion_config(MotionConfig {
+            animations: MotionPreference::On,
+            character: SpringCharacter::Calm,
+            speed: MotionSpeed::Snappy,
+        });
+        crate::set_theme(theme, cx);
+    });
+
+    let (menu, visual_cx) = cx.add_window_view(|_window, cx| {
+        PopupMenu::new(cx)
+            .label("Actions")
+            .item(MenuItem::new("First"))
+            .item(MenuItem::new("Disabled").disabled(true))
+            .separator()
+            .item(MenuItem::new("Second"))
+    });
+
+    visual_cx.update(|window, cx| {
+        menu.read(cx).focus_handle(cx).focus(window, cx);
+        let _ = window.draw(cx);
+    });
+
+    // Keyboard Down selects index 1 ("First"), skipping Label at index 0.
+    visual_cx.simulate_keystrokes("down");
+    visual_cx.run_until_parked();
+    visual_cx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+
+    let (first_rect, pill_on_first) = menu.read_with(visual_cx, |m, cx| {
+        let st = m.hover_highlight_state().read(cx);
+        (st.measured_rect(1), st.highlight().rect())
+    });
+    let Some(first_rect) = first_rect else {
+        panic!("item 1 measured");
+    };
+    assert_eq!(menu.read_with(visual_cx, |m, _| m.selected_index()), Some(1));
+    assert_eq!(pill_on_first, first_rect);
+
+    // Let fade-in advance so opacity > 0.02, then Down skips disabled (2) & separator (3) -> index 4 ("Second").
+    visual_cx.update(|window, cx| {
+        for _ in 0..3 {
+            let _ = window.draw(cx);
+        }
+    });
+    visual_cx.simulate_keystrokes("down");
+    visual_cx.run_until_parked();
+    visual_cx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+
+    assert_eq!(menu.read_with(visual_cx, |m, _| m.selected_index()), Some(4));
+    let (second_rect, pill_moving) = menu.read_with(visual_cx, |m, cx| {
+        let st = m.hover_highlight_state().read(cx);
+        (st.measured_rect(4), st.highlight().rect())
+    });
+    let Some(second_rect) = second_rect else {
+        panic!("item 4 measured");
+    };
+    assert!(second_rect.y > first_rect.y);
+    assert!(
+        pill_moving.y < second_rect.y,
+        "pill should glide toward item 4 rather than jumping instantaneously"
+    );
+
+    // Pointer leaving the menu while selection is keyboard-driven must preserve the visible highlight.
+    visual_cx.simulate_mouse_move(
+        gpui::point(px(600.0), px(600.0)),
+        None,
+        gpui::Modifiers::default(),
+    );
+    visual_cx.run_until_parked();
+    visual_cx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    let phase_after_kbd_leave = menu.read_with(visual_cx, |m, cx| {
+        m.hover_highlight_state().read(cx).highlight().phase()
+    });
+    assert_eq!(phase_after_kbd_leave, HoverHighlightPhase::Visible);
+    assert_eq!(menu.read_with(visual_cx, |m, _| m.selected_index()), Some(4));
+
+    // Clearing hover highlight enters FadingOut cleanly.
+    visual_cx.update(|window, cx| {
+        let hl = menu.read(cx).hover_highlight_state().clone();
+        hl.update(cx, |st, cx| st.clear(cx));
+        let _ = window.draw(cx);
+    });
+    let phase = menu.read_with(visual_cx, |m, cx| {
+        m.hover_highlight_state().read(cx).highlight().phase()
+    });
+    assert_eq!(phase, HoverHighlightPhase::FadingOut);
+}
+
+#[gpui::test]
+fn test_select_hover_highlight_tracks_selection_inside_scrollable_list_and_resets_on_close(
+    cx: &mut TestAppContext,
+) {
+    use crate::HoverHighlightPhase;
+
+    struct SelectHarness {
+        state: Entity<SelectState>,
+    }
+
+    impl gpui::Render for SelectHarness {
+        fn render(
+            &mut self,
+            _window: &mut gpui::Window,
+            _cx: &mut gpui::Context<Self>,
+        ) -> impl gpui::IntoElement {
+            div()
+                .mt(px(40.0))
+                .ml(px(40.0))
+                .w(px(240.0))
+                .child(Select::new(&self.state))
+        }
+    }
+
+    cx.update(|cx| {
+        crate::init(cx);
+        let theme = OrbitTheme::dark().with_motion_config(MotionConfig {
+            animations: MotionPreference::On,
+            character: SpringCharacter::Calm,
+            speed: MotionSpeed::Snappy,
+        });
+        crate::set_theme(theme, cx);
+    });
+
+    let (view, visual_cx) = cx.add_window_view(|window, cx| {
+        let items = (0..12)
+            .map(|i| SharedString::from(format!("Option {i}")))
+            .collect();
+        let state = cx.new(|cx| SelectState::new(items, Some(2), window, cx).searchable(true));
+        SelectHarness { state }
+    });
+
+    visual_cx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+
+    // Open Select -> highlight should snap directly to initially selected option 2 (no (0, 0) fly-in).
+    let state = view.read_with(visual_cx, |v, _| v.state.clone());
+    visual_cx.update(|window, cx| {
+        state.update(cx, |s, cx| s.open(window, cx));
+        let _ = window.draw(cx);
+    });
+
+    let (opt2_rect, opt3_rect, pill_on_open) = state.read_with(visual_cx, |s, cx| {
+        let st = s.hover_highlight_state().read(cx);
+        (st.measured_rect(2), st.measured_rect(3), st.highlight().rect())
+    });
+    let Some(opt2_rect) = opt2_rect else {
+        panic!("option 2 measured");
+    };
+    let Some(opt3_rect) = opt3_rect else {
+        panic!("option 3 measured");
+    };
+    assert_eq!(pill_on_open, opt2_rect);
+    assert!(opt3_rect.y > opt2_rect.y);
+
+    // Advance fade-in, then press Down -> highlight targets option 3 and glides.
+    visual_cx.update(|window, cx| {
+        for _ in 0..3 {
+            let _ = window.draw(cx);
+        }
+    });
+    visual_cx.simulate_keystrokes("down");
+    visual_cx.run_until_parked();
+    visual_cx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+
+    let (active_key, pill_mid) = state.read_with(visual_cx, |s, cx| {
+        let st = s.hover_highlight_state().read(cx);
+        (st.active_key(), st.highlight().rect())
+    });
+    assert_eq!(active_key, Some(3));
+    assert!(pill_mid.y < opt3_rect.y);
+
+    // Close Select -> highlight resets to Hidden with no ghost state.
+    visual_cx.update(|window, cx| {
+        state.update(cx, |s, cx| s.close(window, cx));
+        let _ = window.draw(cx);
+    });
+    let (phase_closed, key_closed) = state.read_with(visual_cx, |s, cx| {
+        let st = s.hover_highlight_state().read(cx);
+        (st.highlight().phase(), st.active_key())
+    });
+    assert_eq!(phase_closed, HoverHighlightPhase::Hidden);
+    assert_eq!(key_closed, None);
+
+    // Reopen Select after close -> cleanly re-measures and snaps to option 2 without ghost state.
+    visual_cx.update(|window, cx| {
+        state.update(cx, |s, cx| s.open(window, cx));
+        let _ = window.draw(cx);
+    });
+    let (reopened_phase, reopened_rect) = state.read_with(visual_cx, |s, cx| {
+        let st = s.hover_highlight_state().read(cx);
+        (st.highlight().phase(), st.highlight().rect())
+    });
+    assert_eq!(reopened_phase, HoverHighlightPhase::Visible);
+    assert_eq!(reopened_rect, opt2_rect);
+}
+
+#[gpui::test]
+fn test_command_list_hover_highlight_glides_across_groups_and_fades_when_empty(
+    cx: &mut TestAppContext,
+) {
+    use crate::HoverHighlightPhase;
+
+    struct CommandHarness {
+        state: Entity<CommandState>,
+    }
+
+    impl gpui::Render for CommandHarness {
+        fn render(
+            &mut self,
+            _window: &mut gpui::Window,
+            _cx: &mut gpui::Context<Self>,
+        ) -> impl gpui::IntoElement {
+            div().mt(px(40.0)).ml(px(40.0)).child(
+                CommandList::new(&self.state)
+                    .w(px(320.0))
+                    .group(
+                        CommandGroup::new()
+                            .label("Navigation")
+                            .item(CommandItem::new().label("Go to Pods")),
+                    )
+                    .group(
+                        CommandGroup::new()
+                            .label("Actions")
+                            .item(CommandItem::new().label("Restart Deployment")),
+                    ),
+            )
+        }
+    }
+
+    cx.update(|cx| {
+        crate::init(cx);
+        let theme = OrbitTheme::dark().with_motion_config(MotionConfig {
+            animations: MotionPreference::On,
+            character: SpringCharacter::Calm,
+            speed: MotionSpeed::Snappy,
+        });
+        crate::set_theme(theme, cx);
+    });
+
+    let (view, visual_cx) = cx.add_window_view(|window, cx| {
+        let state = cx.new(|cx| CommandState::new(window, cx));
+        CommandHarness { state }
+    });
+
+    let state = view.read_with(visual_cx, |v, _| v.state.clone());
+    visual_cx.update(|window, cx| {
+        state.update(cx, |s, cx| s.focus(window, cx));
+        let _ = window.draw(cx);
+    });
+
+    let key_0_0 = 0u64;
+    let key_1_0 = 1u64 << 32;
+    let (rect_0, rect_1, initial_pill) = state.read_with(visual_cx, |s, cx| {
+        let st = s.hover_highlight_state().read(cx);
+        (
+            st.measured_rect(key_0_0),
+            st.measured_rect(key_1_0),
+            st.highlight().rect(),
+        )
+    });
+    let Some(rect_0) = rect_0 else {
+        panic!("group 0 item 0 measured");
+    };
+    let Some(rect_1) = rect_1 else {
+        panic!("group 1 item 0 measured");
+    };
+    assert_eq!(initial_pill, rect_0);
+    assert!(rect_1.y > rect_0.y);
+
+    // Advance fade-in, then press Down to glide across group header to (1, 0).
+    visual_cx.update(|window, cx| {
+        for _ in 0..3 {
+            let _ = window.draw(cx);
+        }
+    });
+    visual_cx.simulate_keystrokes("down");
+    visual_cx.run_until_parked();
+    visual_cx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+
+    let (selected_after_down, pill_mid) = state.read_with(visual_cx, |s, cx| {
+        let st = s.hover_highlight_state().read(cx);
+        (s.selected_path(), st.highlight().rect())
+    });
+    assert_eq!(selected_after_down, Some(CommandIndexPath::new(1, 0)));
+    assert!(pill_mid.y < rect_1.y);
+
+    // Filter to non-matching query -> highlight fades out cleanly.
+    visual_cx.update(|window, cx| {
+        state.update(cx, |s, cx| s.set_query("zzz-no-match", window, cx));
+        let _ = window.draw(cx);
+    });
+    let phase_empty = state.read_with(visual_cx, |s, cx| {
+        s.hover_highlight_state().read(cx).highlight().phase()
+    });
+    assert_eq!(phase_empty, HoverHighlightPhase::FadingOut);
+}

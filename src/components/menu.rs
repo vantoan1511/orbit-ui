@@ -7,6 +7,7 @@ use gpui::{
 };
 
 use crate::components::glass::GlassSurface;
+use crate::components::hover_highlight::{HoverHighlightGroup, HoverHighlightGroupState};
 use crate::theme::{GlassTier, OrbitTheme, apply_text_step};
 
 /// Callback invoked when a [`MenuItem`] is activated via click or keyboard Enter.
@@ -117,10 +118,12 @@ impl MenuEntry {
 pub struct PopupMenu {
     entries: Vec<MenuEntry>,
     selected_index: Option<usize>,
+    pointer_driven_selection: bool,
     min_width: Pixels,
     max_height: Option<Pixels>,
     focus_handle: FocusHandle,
     action_context: Option<FocusHandle>,
+    hover_highlight: Entity<HoverHighlightGroupState>,
 }
 
 impl PopupMenu {
@@ -129,11 +132,18 @@ impl PopupMenu {
         Self {
             entries: Vec::new(),
             selected_index: None,
+            pointer_driven_selection: false,
             min_width: px(180.0),
             max_height: None,
             focus_handle: cx.focus_handle(),
             action_context: None,
+            hover_highlight: cx.new(|cx| HoverHighlightGroupState::new(cx)),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn hover_highlight_state(&self) -> &Entity<HoverHighlightGroupState> {
+        &self.hover_highlight
     }
 
     /// Builds a [`PopupMenu`] entity using a fluent configuration closure.
@@ -209,6 +219,7 @@ impl PopupMenu {
             self.selected_index = None;
             return;
         }
+        self.pointer_driven_selection = false;
         self.selected_index = match self.selected_index {
             None => indices.first().copied(),
             Some(current) => {
@@ -228,6 +239,7 @@ impl PopupMenu {
             self.selected_index = None;
             return;
         }
+        self.pointer_driven_selection = false;
         self.selected_index = match self.selected_index {
             None => indices.last().copied(),
             Some(current) => {
@@ -305,20 +317,36 @@ impl Render for PopupMenu {
         let selected_index = self.selected_index;
         let entries = self.entries.clone();
 
-        let mut list = div()
-            .id("orbit-popup-menu-list")
-            .flex()
-            .flex_col()
-            .gap(px(2.0));
+        let highlight = HoverHighlightGroup::from_state(self.hover_highlight.clone(), window)
+            .color(theme.accent.selection)
+            .radius(theme.radius.control)
+            .clear_on_leave(false);
+        highlight.sync_target(selected_index.map(|idx| idx as u64), cx);
 
-        if let Some(max_h) = self.max_height {
-            list = list.max_h(max_h).overflow_y_scroll();
-        }
+        let leave_menu = cx.entity().downgrade();
+        let mut inner_list = highlight.container_with_leave(
+            div()
+                .id("orbit-popup-menu-items")
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(2.0)),
+            move |_window, cx| {
+                let _ = leave_menu.update(cx, |this, cx| {
+                    if this.pointer_driven_selection {
+                        this.selected_index = None;
+                        this.pointer_driven_selection = false;
+                        this.hover_highlight.update(cx, |s, cx| s.clear(cx));
+                        cx.notify();
+                    }
+                });
+            },
+        );
 
         for (idx, entry) in entries.into_iter().enumerate() {
             match entry {
                 MenuEntry::Separator => {
-                    list = list.child(
+                    inner_list = inner_list.child(
                         div()
                             .my(px(3.0))
                             .mx(px(4.0))
@@ -327,7 +355,7 @@ impl Render for PopupMenu {
                     );
                 }
                 MenuEntry::Label(label) => {
-                    list = list.child(
+                    inner_list = inner_list.child(
                         apply_text_step(div(), theme.typography.size_3xs)
                             .px(px(8.0))
                             .pt(px(4.0))
@@ -338,11 +366,8 @@ impl Render for PopupMenu {
                     );
                 }
                 MenuEntry::Item(item) => {
-                    let is_selected = selected_index == Some(idx);
                     let disabled = item.disabled;
                     let danger = item.danger;
-                    let hover_bg = theme.surface.bg_hover;
-                    let selected_bg = theme.accent.selection;
 
                     let body: AnyElement = if let Some(custom) = item.custom_element {
                         custom(window, cx)
@@ -416,34 +441,46 @@ impl Render for PopupMenu {
                         .rounded(theme.radius.control)
                         .flex()
                         .items_center()
-                        .when(is_selected && !disabled, |el| el.bg(selected_bg))
                         .child(body);
 
                     if !disabled {
-                        row = row
-                            .cursor_pointer()
-                            .hover(move |s| s.bg(hover_bg))
-                            .on_hover(cx.listener(move |this, hovered, _window, cx| {
-                                if *hovered && this.selected_index != Some(idx) {
-                                    this.selected_index = Some(idx);
-                                    cx.notify();
+                        let hover_menu = cx.entity().downgrade();
+                        row = highlight.track_item_with_hover(
+                            idx as u64,
+                            row.cursor_pointer()
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                    cx.stop_propagation();
+                                })
+                                .on_click(cx.listener(move |this, _event, window, cx| {
+                                    cx.stop_propagation();
+                                    this.activate_index(idx, window, cx);
+                                })),
+                            move |hovered, _window, cx| {
+                                if *hovered {
+                                    let _ = hover_menu.update(cx, |this, cx| {
+                                        this.pointer_driven_selection = true;
+                                        if this.selected_index != Some(idx) {
+                                            this.selected_index = Some(idx);
+                                            cx.notify();
+                                        }
+                                    });
                                 }
-                            }))
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                cx.stop_propagation();
-                            })
-                            .on_click(cx.listener(move |this, _event, window, cx| {
-                                cx.stop_propagation();
-                                this.activate_index(idx, window, cx);
-                            }));
+                            },
+                        );
                     } else {
                         row = row.cursor_default();
                     }
 
-                    list = list.child(row);
+                    inner_list = inner_list.child(row);
                 }
             }
         }
+
+        let mut list = div().id("orbit-popup-menu-list");
+        if let Some(max_h) = self.max_height {
+            list = list.max_h(max_h).overflow_y_scroll();
+        }
+        let list = list.child(inner_list);
 
         GlassSurface::with_tier(GlassTier::Elevated)
             .min_w(self.min_width)
