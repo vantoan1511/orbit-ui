@@ -105,7 +105,7 @@ pub use theme::{
     ensure_default_fonts_registered, load_system_wallpaper_backdrop,
     load_wallpaper_backdrop_from_path, paint_outer_glass_shadow, resolve_accent_tokens_from_hex,
     resolve_glass_surface_style, resolve_glass_tokens, resolve_glass_window_tint,
-    resolve_on_accent_color, rgb_hex, rgba_hex, rgba_u8, system_wallpaper_path, tabular_features,
+    resolve_on_accent_color, resolve_overlay_scrim, rgb_hex, rgba_hex, rgba_u8, system_wallpaper_path, tabular_features,
     wallpaper_viewport_rect_for_window,
 };
 

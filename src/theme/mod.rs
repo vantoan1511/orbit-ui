@@ -13,6 +13,7 @@ pub use glass::{
     GlassBackgroundMode, GlassBorderStyle, GlassConfig, GlassOuterShadow, GlassSurfaceStyle,
     GlassTier, GlassTokens, OuterShadowRing, compute_outer_shadow_rings, paint_outer_glass_shadow,
     resolve_glass_surface_style, resolve_glass_tokens, resolve_glass_window_tint,
+    resolve_overlay_scrim,
 };
 pub use spacing::{BorderWidthTokens, RadiusTokens, SpacingTokens};
 pub use typography::{

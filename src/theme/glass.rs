@@ -477,6 +477,23 @@ pub fn resolve_glass_window_tint(theme: &OrbitTheme, mode: GlassBackgroundMode) 
     }
 }
 
+/// Resolves a tint- and polarity-aware modal backdrop scrim color for `Dialog`, `AlertDialog`,
+/// and `Sheet` overlays so modal foreground surfaces stay legible even at 0% glass tint over
+/// vivid wallpapers or dense bright content.
+pub fn resolve_overlay_scrim(theme: &OrbitTheme) -> Rgba {
+    let cfg = theme.glass_config.sanitized();
+    let base = theme.surface.bg_mask;
+    let (boost, min_a, max_a) = if theme.is_dark {
+        (0.08, 0.35, 0.72)
+    } else {
+        (0.06, 0.25, 0.52)
+    };
+    Rgba {
+        a: (base.a + boost * (1.0 - cfg.tint)).clamp(min_a, max_a),
+        ..base
+    }
+}
+
 /// Resolves gradient stops, rim border, corner radius, and multi-layer shadows for a glass surface,
 /// honoring [`OrbitTheme::glass_config`] (`tint`, `shadows`, `round_corners`, `border`).
 pub fn resolve_glass_surface_style(
@@ -529,13 +546,13 @@ pub fn resolve_glass_surface_style(
             // Floating overlays (menus, popovers, selects, dialogs, sheets) therefore use high-
             // density smoked frosted glass so sharp sibling text underneath never clashes, while a
             // gentle vertical cool sheen preserves translucent glass depth rather than flat solid.
-            let min_alpha = if theme.is_dark { 0.90 } else { 0.92 };
+            let min_alpha = if theme.is_dark { 0.93 } else { 0.95 };
             let base_alpha = if base.a < 1.0 {
-                base.a.clamp(min_alpha, 0.98)
+                base.a.clamp(min_alpha, 0.985)
             } else {
-                lerp(min_alpha + 0.02, 1.0, cfg.tint)
+                lerp(min_alpha + 0.015, 1.0, cfg.tint)
             };
-            let glass_spread = 0.02 * (1.0 - cfg.tint);
+            let glass_spread = 0.015 * (1.0 - cfg.tint);
             let (fill_top, fill_bottom) = if theme.is_dark {
                 let sheen_target = rgba_hex(0xdce8ff, 1.0);
                 let sheen_weight = 0.11 * (1.0 - 0.5 * cfg.tint);
@@ -608,12 +625,16 @@ pub fn resolve_glass_surface_style(
     }
 
     border = match cfg.border {
+        GlassBorderStyle::Off if tier == GlassTier::Elevated => {
+            scale_alpha(border, if theme.is_dark { 0.65 } else { 0.55 })
+        }
         GlassBorderStyle::Off => Rgba { a: 0.0, ..border },
         GlassBorderStyle::Normal => border,
         GlassBorderStyle::Clearer => scale_alpha(border, 2.15),
     };
 
     let specular_scale = match cfg.border {
+        GlassBorderStyle::Off if tier == GlassTier::Elevated => 0.45,
         GlassBorderStyle::Off => 0.0,
         GlassBorderStyle::Normal => 1.0,
         GlassBorderStyle::Clearer => 1.45,

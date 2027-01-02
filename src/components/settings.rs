@@ -510,6 +510,10 @@ impl SettingsLayoutState {
 /// and reset controls without introducing test-framework coupling into `orbit-ui`.
 pub type SettingsElementDecorator = Rc<dyn Fn(gpui::Stateful<gpui::Div>, &str) -> AnyElement>;
 
+/// Right-edge header padding reserved when [`SettingsLayout`] is hosted inside a closable [`crate::Dialog`]
+/// (`14px` edge offset + `28px` close button + `10px` breathing gap).
+const SETTINGS_MODAL_HEADER_RIGHT_INSET_PX: f32 = 52.0;
+
 /// Smooth Glass two-pane settings shell with sidebar navigation, live search filtering,
 /// grouped frosted cards, stateful field bindings, and page-level reset support.
 #[derive(IntoElement)]
@@ -517,6 +521,7 @@ pub struct SettingsLayout {
     id: ElementId,
     sidebar_width: Pixels,
     searchable: bool,
+    in_closable_dialog: bool,
     pages: Vec<SettingsPage>,
     element_decorator: Option<SettingsElementDecorator>,
 }
@@ -528,6 +533,7 @@ impl SettingsLayout {
             id: id.into(),
             sidebar_width: px(236.0),
             searchable: true,
+            in_closable_dialog: false,
             pages: Vec::new(),
             element_decorator: None,
         }
@@ -542,6 +548,14 @@ impl SettingsLayout {
     /// Controls whether the sidebar search input (`Find a setting`) is displayed.
     pub fn searchable(mut self, searchable: bool) -> Self {
         self.searchable = searchable;
+        self
+    }
+
+    /// Reserves clean right-edge spacing on page and search headers when hosted inside a closable
+    /// [`crate::Dialog`] so the `Reset` action and modal close (`×`) button sit on the same
+    /// centerline without crowding.
+    pub fn in_closable_dialog(mut self, closable: bool) -> Self {
+        self.in_closable_dialog = closable;
         self
     }
 
@@ -751,11 +765,17 @@ impl RenderOnce for SettingsLayout {
         sidebar = sidebar.child(nav_list);
 
         let decorator = self.element_decorator;
+        let header_right_inset = if self.in_closable_dialog {
+            SETTINGS_MODAL_HEADER_RIGHT_INSET_PX
+        } else {
+            24.0
+        };
         let right_pane = if !query_lower.is_empty() {
             render_search_results_pane(
                 &pages,
                 &query,
                 &query_lower,
+                header_right_inset,
                 &state,
                 &content_scroll,
                 &decorator,
@@ -767,6 +787,7 @@ impl RenderOnce for SettingsLayout {
             render_active_page_pane(
                 active_page_idx,
                 page,
+                header_right_inset,
                 &state,
                 &content_scroll,
                 &decorator,
@@ -798,6 +819,7 @@ impl RenderOnce for SettingsLayout {
 fn render_active_page_pane(
     page_idx: usize,
     page: SettingsPage,
+    header_right_inset: f32,
     state: &Entity<SettingsLayoutState>,
     content_scroll: &ScrollHandle,
     decorator: &Option<SettingsElementDecorator>,
@@ -859,8 +881,11 @@ fn render_active_page_pane(
     };
 
     let mut header = div()
+        .id("orbit-settings-page-header")
+        .debug_selector(|| "orbit-settings-page-header".to_string())
         .w_full()
-        .px(px(24.0))
+        .pl(px(24.0))
+        .pr(px(header_right_inset))
         .pt(px(18.0))
         .pb(px(12.0))
         .flex()
@@ -935,6 +960,7 @@ fn render_search_results_pane(
     pages: &[SettingsPage],
     query: &str,
     query_lower: &str,
+    header_right_inset: f32,
     state: &Entity<SettingsLayoutState>,
     content_scroll: &ScrollHandle,
     decorator: &Option<SettingsElementDecorator>,
@@ -996,14 +1022,18 @@ fn render_search_results_pane(
         .overflow_hidden()
         .child(
             div()
+                .id("orbit-settings-search-header")
+                .debug_selector(|| "orbit-settings-search-header".to_string())
                 .w_full()
-                .px(px(24.0))
+                .pl(px(24.0))
+                .pr(px(header_right_inset))
                 .pt(px(18.0))
                 .pb(px(12.0))
                 .child(
                     apply_text_step(div(), theme.typography.size_xl)
                         .font(theme.typography.ui_font(FontWeight::BOLD))
                         .text_color(theme.text.primary)
+                        .truncate()
                         .child(format!("Search: {query}")),
                 ),
         )

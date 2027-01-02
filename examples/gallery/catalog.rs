@@ -6,6 +6,7 @@ pub enum PageId {
     Typography,
     Glass,
     Motion,
+    Overlays,
     Button,
     Input,
     SearchInput,
@@ -34,6 +35,7 @@ impl PageId {
         Self::Typography,
         Self::Glass,
         Self::Motion,
+        Self::Overlays,
         Self::Button,
         Self::Input,
         Self::SearchInput,
@@ -62,6 +64,7 @@ impl PageId {
             Self::Typography => "typography",
             Self::Glass => "glass",
             Self::Motion => "motion",
+            Self::Overlays => "overlays",
             Self::Button => "button",
             Self::Input => "input",
             Self::SearchInput => "search-input",
@@ -242,6 +245,18 @@ pub const CATALOG: &[CatalogEntry] = &[
         description: "240Hz substepped interruptible 1D damped springs preserving momentum mid-flight with configurable character and speed.",
         keywords: &[
             "motion", "spring", "physics", "animation", "velocity", "impulse", "clock", "smooth",
+        ],
+        supports_api_tab: true,
+    },
+    CatalogEntry {
+        id: PageId::Overlays,
+        group: CatalogGroup::Components,
+        category_label: "OVERLAYS & SETTINGS",
+        title: "Overlays & Settings",
+        description: "High-legibility frosted Dialog, AlertDialog, Popover, Select, Menu, and closable modal SettingsLayout headers.",
+        keywords: &[
+            "overlay", "overlays", "dialog", "modal", "alertdialog", "popover", "select", "menu",
+            "settings", "scrim", "frosted",
         ],
         supports_api_tab: true,
     },
@@ -1168,6 +1183,40 @@ const TOC_PRIMITIVE_API: &[TocItem] = &[
     TocItem { id: "primitive-builders", label: "Props & Builders", child_index: 1, indent: false },
 ];
 
+const TOC_OVERLAYS_EXAMPLES: &[TocItem] = &[
+    TocItem {
+        id: "preview",
+        label: "Overview Preview",
+        child_index: 1,
+        indent: false,
+    },
+    TocItem {
+        id: "usage",
+        label: "Usage",
+        child_index: 2,
+        indent: false,
+    },
+    TocItem {
+        id: "floating-overlays",
+        label: "Floating Overlays",
+        child_index: 3,
+        indent: true,
+    },
+    TocItem {
+        id: "settings-modal",
+        label: "Settings Modal",
+        child_index: 4,
+        indent: true,
+    },
+];
+
+const TOC_OVERLAYS_API: &[TocItem] = &[TocItem {
+    id: "overlays-builders",
+    label: "Overlay & Settings API",
+    child_index: 1,
+    indent: false,
+}];
+
 pub fn page_toc(page: PageId, tab: PageTab) -> &'static [TocItem] {
     match (page, tab) {
         (PageId::Overview, _) => TOC_OVERVIEW,
@@ -1181,6 +1230,8 @@ pub fn page_toc(page: PageId, tab: PageTab) -> &'static [TocItem] {
         (PageId::Glass, PageTab::Api) => TOC_GLASS_API,
         (PageId::Motion, PageTab::Examples) => TOC_MOTION_EXAMPLES,
         (PageId::Motion, PageTab::Api) => TOC_MOTION_API,
+        (PageId::Overlays, PageTab::Examples) => TOC_OVERLAYS_EXAMPLES,
+        (PageId::Overlays, PageTab::Api) => TOC_OVERLAYS_API,
         (PageId::Button, PageTab::Examples) => TOC_BUTTON_EXAMPLES,
         (PageId::Button, PageTab::Api) => TOC_BUTTON_API,
         (PageId::Input, PageTab::Examples) => TOC_INPUT_EXAMPLES,
@@ -2530,6 +2581,7 @@ pub fn page_api_sections(page: PageId) -> &'static [ApiSection] {
         PageId::Typography => API_TYPOGRAPHY,
         PageId::Glass => API_GLASS,
         PageId::Motion => API_MOTION,
+        PageId::Overlays => API_OVERLAYS,
         PageId::Button => API_BUTTON,
         PageId::Input => API_INPUT,
         PageId::SearchInput => API_SEARCH_INPUT,
@@ -2550,6 +2602,25 @@ pub fn page_api_sections(page: PageId) -> &'static [ApiSection] {
         PageId::DescriptionList => API_DESCRIPTION_LIST,
     }
 }
+
+const API_OVERLAYS: &[ApiSection] = &[ApiSection {
+    id: "overlays-builders",
+    title: "Overlays & Modal Settings",
+    rows: &[
+        ApiRow {
+            name: "resolve_overlay_scrim(theme)",
+            signature: "fn(&OrbitTheme) -> Rgba",
+            default_value: "polarity + tint aware",
+            description: "Computes modal backdrop scrim alpha for Dialog, AlertDialog, and Sheet.",
+        },
+        ApiRow {
+            name: "SettingsLayout::in_closable_dialog",
+            signature: "fn(self, bool) -> Self",
+            default_value: "false",
+            description: "Reserves 52px right header inset so Reset aligns cleanly beside Dialog's × close button.",
+        },
+    ],
+}];
 
 #[cfg(test)]
 mod tests {

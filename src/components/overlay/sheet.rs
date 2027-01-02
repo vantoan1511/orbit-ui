@@ -6,7 +6,7 @@ use gpui::{
 
 use crate::components::glass::GlassSurface;
 use crate::components::overlay::CancelOverlay;
-use crate::theme::{GlassTier, OrbitTheme, rgba_hex};
+use crate::theme::{GlassTier, OrbitTheme, resolve_overlay_scrim, rgba_hex};
 
 /// Callback invoked when a [`Sheet`] closes via user dismissal (Escape, backdrop, or close button).
 pub type SheetCloseHandler = Rc<dyn Fn(&(), &mut Window, &mut App)>;
@@ -137,7 +137,7 @@ pub(crate) fn render_sheet_layer(
     let padding = sheet.padding.unwrap_or(px(16.0));
 
     let scrim_bg = if sheet.overlay {
-        let mut c = theme.surface.bg_mask;
+        let mut c = resolve_overlay_scrim(theme);
         c.a *= progress * 0.75;
         c
     } else {

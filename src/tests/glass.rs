@@ -3,7 +3,7 @@ use gpui::{TestAppContext, WindowBackgroundAppearance, prelude::*, px};
 use super::{
     GlassBackgroundMode, GlassBorderStyle, GlassConfig, GlassTier, compute_outer_shadow_rings,
     directional_shadow_extents, resolve_glass_surface_style, resolve_glass_tokens,
-    resolve_glass_window_tint,
+    resolve_glass_window_tint, resolve_overlay_scrim,
 };
 use crate::components::glass::GlassSurface;
 use crate::theme::OrbitTheme;
@@ -163,7 +163,7 @@ fn test_glass_config_controls_tint_shadows_corners_and_border() {
 #[test]
 fn test_elevated_glass_tier_balances_translucency_and_legibility_across_tints_and_polarities() {
     for base in [OrbitTheme::dark(), OrbitTheme::light()] {
-        let floor = if base.is_dark { 0.90 } else { 0.92 };
+        let floor = if base.is_dark { 0.93 } else { 0.95 };
         for tint in [0.0_f32, 0.16, 0.50, 1.0] {
             let theme = base.with_glass_config(GlassConfig {
                 tint,
@@ -185,8 +185,21 @@ fn test_elevated_glass_tier_balances_translucency_and_legibility_across_tints_an
         // Default glass tint stays slightly translucent (not flat 1.0 opaque) while blocking ghost text.
         let default_glass = base.with_glass_config(GlassConfig::default());
         let glass_style = resolve_glass_surface_style(GlassTier::Elevated, 0.0, None, &default_glass);
-        assert!(glass_style.fill_top.a >= floor && glass_style.fill_top.a < 0.99);
-        assert!(glass_style.fill_bottom.a >= floor && glass_style.fill_bottom.a < 0.99);
+        assert!(glass_style.fill_top.a >= floor && glass_style.fill_top.a < 0.995);
+        assert!(glass_style.fill_bottom.a >= floor && glass_style.fill_bottom.a < 0.995);
+        // Elevated retains a subtle optical hairline rim and soft top bevel even when Border::Off.
+        assert!(
+            glass_style.border.a > 0.05 && glass_style.border.a < 0.16,
+            "expected subtle optical rim for Elevated under Border::Off, got {}",
+            glass_style.border.a
+        );
+        assert_eq!(glass_style.inset_shadows.len(), 1);
+        assert!(glass_style.inset_shadows[0].inset);
+        // Floating remains strictly borderless under Border::Off.
+        let floating_default =
+            resolve_glass_surface_style(GlassTier::Floating, 0.0, None, &default_glass);
+        assert_eq!(floating_default.border.a, 0.0);
+        assert!(floating_default.inset_shadows.is_empty());
 
         // Flat solid tint (1.0) resolves to fully opaque elevated overlays.
         let flat_theme = base.with_glass_config(GlassConfig::flat());
@@ -211,6 +224,39 @@ fn test_elevated_glass_tier_balances_translucency_and_legibility_across_tints_an
     // Directional layered shadows cast mostly downward (top < side < bottom).
     let (top, side, bottom) = directional_shadow_extents(16.0);
     assert!(top < side && side < bottom);
+}
+
+#[test]
+fn test_resolve_overlay_scrim_adapts_to_polarity_and_tint_and_sanitizes_nan() {
+    for base in [OrbitTheme::dark(), OrbitTheme::light()] {
+        let (min_a, max_a) = if base.is_dark { (0.35, 0.72) } else { (0.25, 0.52) };
+        let low_tint = base.with_glass_config(GlassConfig {
+            tint: 0.0,
+            ..GlassConfig::default()
+        });
+        let high_tint = base.with_glass_config(GlassConfig {
+            tint: 1.0,
+            ..GlassConfig::default()
+        });
+        let scrim_low = resolve_overlay_scrim(&low_tint);
+        let scrim_high = resolve_overlay_scrim(&high_tint);
+
+        assert!(
+            scrim_low.a > scrim_high.a,
+            "expected stronger scrim at tint=0.0 ({}) than tint=1.0 ({})",
+            scrim_low.a,
+            scrim_high.a
+        );
+        assert!(scrim_low.a >= min_a && scrim_low.a <= max_a);
+        assert!(scrim_high.a >= min_a && scrim_high.a <= max_a);
+
+        // NaN tint must be sanitized cleanly without producing NaN channels.
+        let mut nan_theme = base.clone();
+        nan_theme.glass_config.tint = f32::NAN;
+        let scrim_nan = resolve_overlay_scrim(&nan_theme);
+        assert!(scrim_nan.r.is_finite() && scrim_nan.g.is_finite() && scrim_nan.b.is_finite());
+        assert!(scrim_nan.a.is_finite() && scrim_nan.a >= min_a && scrim_nan.a <= max_a);
+    }
 }
 
 #[test]

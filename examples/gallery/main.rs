@@ -13,13 +13,16 @@ use std::time::Duration;
 
 use gpui::{
     App, Bounds, ClipboardItem, Context, Entity, FocusHandle, KeyDownEvent, ObjectFit, Point,
-    ScrollHandle, SharedString, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds,
-    WindowOptions, div, img, linear_color_stop, linear_gradient, prelude::*, px, size,
+    ScrollHandle, SharedString, Subscription, TitlebarOptions, Window, WindowBackgroundAppearance,
+    WindowBounds, WindowOptions, div, img, linear_color_stop, linear_gradient, prelude::*, px,
+    size,
 };
 use orbit_ui::{
-    GlassBackgroundMode, InputState, MotionClock, OrbitTheme, SpringConfig, SpringValue,
-    ThemeMode, WallpaperBackdrop, clear_input, create_input_state, focus_input, input_focus_handle,
-    load_system_wallpaper_backdrop, resolve_glass_window_tint, rgb_hex,
+    AlertDialog, Button, ButtonVariant, Dialog, DialogFooter, GlassBackgroundMode, InputState,
+    MotionClock, OrbitTheme, OverlayLayer, OverlayRoot, OverlayState, OverlayWindowExt,
+    SettingsField, SettingsGroup, SettingsItem, SettingsLayout, SettingsPage, SpringConfig,
+    SpringValue, ThemeMode, WallpaperBackdrop, clear_input, create_input_state, focus_input,
+    input_focus_handle, load_system_wallpaper_backdrop, resolve_glass_window_tint, rgb_hex,
     wallpaper_viewport_rect_for_window,
 };
 
@@ -42,6 +45,8 @@ const COPY_FEEDBACK_DURATION: Duration = Duration::from_millis(1500);
 
 pub struct GalleryView {
     root_focus_handle: FocusHandle,
+    overlay_state: Entity<OverlayState>,
+    _overlay_obs: Subscription,
     clock: MotionClock,
     settings: AppearanceSettings,
     applied_background: Option<GlassBackgroundMode>,
@@ -69,6 +74,9 @@ impl GalleryView {
         let root_focus_handle = cx.focus_handle();
         root_focus_handle.focus(window, cx);
 
+        let overlay_state = OverlayState::attach(window, cx);
+        let _overlay_obs = cx.observe(&overlay_state, |_, _, cx| cx.notify());
+
         let sidebar_search_state = create_input_state("Filter...", window, cx);
         cx.observe(&sidebar_search_state, |_, _, cx| cx.notify())
             .detach();
@@ -90,6 +98,8 @@ impl GalleryView {
 
         let mut view = Self {
             root_focus_handle,
+            overlay_state,
+            _overlay_obs,
             clock: MotionClock::new(),
             settings,
             applied_background: None,
@@ -450,6 +460,86 @@ impl GalleryView {
             on_slider_capsule,
             on_switch_toggle,
             on_checkbox_toggle,
+            on_open_dialog: Rc::new(|window, cx| {
+                window.open_dialog(cx, |dialog: Dialog, _window, _cx| {
+                    dialog
+                        .centered()
+                        .width(px(460.0))
+                        .title("Frosted Glass Dialog")
+                        .child("Elevated glass surfaces stay crisp over dense content across 0%–100% tint in Dark and Light modes.")
+                        .footer(
+                            DialogFooter::new().child(
+                                Button::new("gallery-dialog-done", "Done")
+                                    .variant(ButtonVariant::Primary)
+                                    .on_click(|_, window, cx| window.close_dialog(cx)),
+                            ),
+                        )
+                });
+            }),
+            on_open_alert_dialog: Rc::new(|window, cx| {
+                window.open_alert_dialog(cx, |alert: AlertDialog, _window, _cx| {
+                    alert
+                        .title("Confirm Cluster Drain")
+                        .child("Draining node-02 will reschedule 14 workloads across healthy nodes.")
+                        .footer(
+                            DialogFooter::new()
+                                .child(
+                                    Button::new("gallery-alert-cancel", "Cancel")
+                                        .variant(ButtonVariant::Secondary)
+                                        .on_click(|_, window, cx| window.close_dialog(cx)),
+                                )
+                                .child(
+                                    Button::new("gallery-alert-confirm", "Drain Node")
+                                        .variant(ButtonVariant::Danger)
+                                        .on_click(|_, window, cx| window.close_dialog(cx)),
+                                ),
+                        )
+                });
+            }),
+            on_open_settings_modal: {
+                let e = cx.entity().clone();
+                Rc::new(move |window, cx| {
+                    let e = e.clone();
+                    window.open_dialog(cx, move |dialog: Dialog, _window, _cx| {
+                        let get_e = e.clone();
+                        let set_e = e.clone();
+                        let general = SettingsPage::new("General")
+                            .default_open(true)
+                            .resettable(true)
+                            .group(
+                                SettingsGroup::new().title("Updates").item(
+                                    SettingsItem::new(
+                                        "Enable Auto Updates",
+                                        SettingsField::switch(
+                                            move |cx| get_e.read(cx).demos.modal_auto_updates,
+                                            move |val, cx| {
+                                                set_e.update(cx, |this, cx| {
+                                                    this.demos.modal_auto_updates = val;
+                                                    cx.notify();
+                                                });
+                                            },
+                                        )
+                                        .default_value(false),
+                                    )
+                                    .description("Pre-modified so Reset aligns beside Dialog's × close button"),
+                                ),
+                            );
+
+                        dialog
+                            .centered()
+                            .width(px(820.0))
+                            .p_0()
+                            .gap_0()
+                            .child(
+                                div().w_full().h(px(520.0)).child(
+                                    SettingsLayout::new("gallery-modal-settings")
+                                        .in_closable_dialog(true)
+                                        .pages([general]),
+                                ),
+                            )
+                    });
+                })
+            },
         }
     }
 
@@ -694,6 +784,7 @@ impl Render for GalleryView {
                 ))
                 .child(main_body),
         )
+        .child(OverlayLayer::new(self.overlay_state.clone()))
     }
 }
 
@@ -724,7 +815,8 @@ fn main() -> ExitCode {
         };
 
         if let Err(err) = cx.open_window(options, |window, cx| {
-            cx.new(|cx| GalleryView::new(window, cx))
+            let content = cx.new(|cx| GalleryView::new(window, cx));
+            cx.new(|cx| OverlayRoot::new(content, window, cx))
         }) {
             eprintln!("Failed to open orbit-ui gallery window: {err}");
             open_failed_for_run.store(true, Ordering::SeqCst);
@@ -907,6 +999,7 @@ mod tests {
                         "typography-tokens" => "gallery-toc-typography-tokens",
                         "glass-builders" => "gallery-toc-glass-builders",
                         "motion-types" => "gallery-toc-motion-types",
+                        "overlays-builders" => "gallery-toc-overlays-builders",
                         "button-builders" => "gallery-toc-button-builders",
                         "input-builders" => "gallery-toc-input-builders",
                         "search-builders" => "gallery-toc-search-builders",
@@ -928,5 +1021,43 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[gpui::test]
+    fn test_gallery_overlays_page_opens_closable_settings_modal_with_aligned_header(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(|cx| {
+            orbit_ui::init(cx);
+            let mut theme = OrbitTheme::dark();
+            theme.motion.animations = orbit_ui::MotionPreference::Off;
+            orbit_ui::set_theme(theme, cx);
+        });
+        let (_view, cx) = cx.add_window_view(GalleryView::new);
+
+        let Some(overlays_nav) = cx.debug_bounds("gallery-nav-overlays") else {
+            panic!("missing Overlays & Settings sidebar item");
+        };
+        cx.simulate_click(overlays_nav.center(), Modifiers::default());
+        cx.run_until_parked();
+
+        let Some(open_btn) = cx.debug_bounds("gallery-open-settings-modal") else {
+            panic!("missing Open Settings Modal trigger button");
+        };
+        cx.simulate_click(open_btn.center(), Modifiers::default());
+        cx.run_until_parked();
+
+        let Some(reset) = cx.debug_bounds("reset") else {
+            panic!("expected Reset button in gallery settings modal");
+        };
+        let Some(close) = cx.debug_bounds("orbit-dialog-close-1") else {
+            panic!("expected close button in gallery settings modal");
+        };
+        assert!((f32::from(reset.center().y) - f32::from(close.center().y)).abs() <= 2.0);
+        assert!(f32::from(reset.right()) <= f32::from(close.left()) - 8.0);
+
+        cx.simulate_click(close.center(), Modifiers::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("orbit-dialog-close-1").is_none());
     }
 }

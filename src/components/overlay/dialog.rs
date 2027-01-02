@@ -7,7 +7,7 @@ use gpui::{
 
 use crate::components::glass::GlassSurface;
 use crate::components::overlay::{CancelOverlay, ConfirmOverlay};
-use crate::theme::{GlassTier, OrbitTheme, apply_text_step, rgba_hex};
+use crate::theme::{GlassTier, OrbitTheme, apply_text_step, resolve_overlay_scrim, rgba_hex};
 
 /// Callback invoked when a [`Dialog`] confirm (`on_ok`) or cancel (`on_cancel`) action fires.
 /// Returning `true` closes the dialog; returning `false` vetoes dismissal.
@@ -456,6 +456,10 @@ impl RenderOnce for DialogFooter {
     }
 }
 
+pub(crate) const DIALOG_CLOSE_TOP_PX: f32 = 16.0;
+pub(crate) const DIALOG_CLOSE_RIGHT_PX: f32 = 14.0;
+pub(crate) const DIALOG_CLOSE_SIZE_PX: f32 = 28.0;
+
 pub(crate) type DialogActionCallback = Rc<dyn Fn(&mut Window, &mut App)>;
 
 #[allow(clippy::too_many_arguments)]
@@ -479,7 +483,7 @@ pub(crate) fn render_dialog_layer(
     let offset_y = px((1.0 - progress) * 14.0);
 
     let scrim_bg = if dialog.overlay {
-        let mut c = theme.surface.bg_mask;
+        let mut c = resolve_overlay_scrim(theme);
         c.a *= progress;
         c
     } else {
@@ -519,10 +523,10 @@ pub(crate) fn render_dialog_layer(
                 .id(("orbit-dialog-close", dialog_id))
                 .debug_selector(move || format!("orbit-dialog-close-{dialog_id}"))
                 .absolute()
-                .top(px(10.0))
-                .right(px(10.0))
-                .w(px(28.0))
-                .h(px(28.0))
+                .top(px(DIALOG_CLOSE_TOP_PX))
+                .right(px(DIALOG_CLOSE_RIGHT_PX))
+                .w(px(DIALOG_CLOSE_SIZE_PX))
+                .h(px(DIALOG_CLOSE_SIZE_PX))
                 .rounded(theme.control_radius())
                 .flex()
                 .items_center()

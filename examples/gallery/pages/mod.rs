@@ -1,6 +1,7 @@
 pub mod components;
 pub mod foundations;
 pub mod glass_pages;
+pub mod overlays_page;
 pub mod overview;
 pub mod primitives_pages;
 
@@ -8,7 +9,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use gpui::{AnyElement, App, Entity, SharedString, Window, div, prelude::*};
-use orbit_ui::{InputState, OrbitTheme, create_input_state};
+use orbit_ui::{InputState, OrbitTheme, SelectState, create_input_state};
 
 use crate::catalog::{PageId, PageTab, page_api_sections};
 use crate::chrome::PageSelectHandler;
@@ -45,10 +46,24 @@ pub struct DemoStates {
     pub switch_enabled: bool,
     pub switch_spring_value: f32,
     pub checkbox_checked: bool,
+    pub overlay_select: Entity<SelectState>,
+    pub modal_auto_updates: bool,
 }
 
 impl DemoStates {
     pub fn new(window: &mut Window, cx: &mut App) -> Self {
+        let overlay_select = cx.new(|cx| {
+            SelectState::new(
+                vec![
+                    SharedString::from("Production"),
+                    SharedString::from("Staging"),
+                    SharedString::from("Development"),
+                ],
+                Some(0),
+                window,
+                cx,
+            )
+        });
         Self {
             button_click_count: 0,
             button_loading: false,
@@ -72,6 +87,8 @@ impl DemoStates {
             switch_enabled: true,
             switch_spring_value: 1.0,
             checkbox_checked: true,
+            overlay_select,
+            modal_auto_updates: true,
         }
     }
 
@@ -104,6 +121,9 @@ pub struct PageCallbacks {
     pub on_slider_capsule: FloatValueHandler,
     pub on_switch_toggle: BoolValueHandler,
     pub on_checkbox_toggle: BoolValueHandler,
+    pub on_open_dialog: StateActionHandler,
+    pub on_open_alert_dialog: StateActionHandler,
+    pub on_open_settings_modal: StateActionHandler,
 }
 
 pub struct PageContext<'a> {
@@ -179,6 +199,7 @@ pub fn render_page_sections(
         PageId::Typography => foundations::render_typography(pctx),
         PageId::Glass => glass_pages::render_glass(pctx),
         PageId::Motion => glass_pages::render_motion(pctx),
+        PageId::Overlays => overlays_page::render_overlays(pctx),
         PageId::Button => components::render_button(pctx),
         PageId::Input => components::render_input(pctx, cx),
         PageId::SearchInput => components::render_search_input(pctx, cx),
@@ -224,6 +245,9 @@ mod tests {
             on_slider_capsule: Rc::new(|_, _, _| {}),
             on_switch_toggle: Rc::new(|_, _, _| {}),
             on_checkbox_toggle: Rc::new(|_, _, _| {}),
+            on_open_dialog: Rc::new(|_, _| {}),
+            on_open_alert_dialog: Rc::new(|_, _| {}),
+            on_open_settings_modal: Rc::new(|_, _| {}),
         }
     }
 

@@ -448,3 +448,85 @@ fn test_overlay_layer_in_flex_col_host_centers_dialog_and_allows_toast_passthrou
     visual_cx.run_until_parked();
     assert_eq!(button_clicks.get(), 1);
 }
+
+#[gpui::test]
+fn test_settings_layout_in_closable_dialog_aligns_reset_and_close_without_overlap(
+    cx: &mut TestAppContext,
+) {
+    cx.update(|cx| {
+        crate::init(cx);
+        let mut theme = OrbitTheme::dark();
+        theme.motion.animations = MotionPreference::Off;
+        crate::set_theme(theme, cx);
+    });
+
+    let modified = Rc::new(Cell::new(true));
+    let (_root, visual_cx) = cx.add_window_view(|window, cx| {
+        let content = cx.new(|_| gpui::Empty);
+        OverlayRoot::new(content, window, cx)
+    });
+
+    let modified_for_dialog = Rc::clone(&modified);
+    visual_cx.update(|window, cx| {
+        window.open_dialog(cx, move |dialog: Dialog, _window, _cx| {
+            let get_flag = Rc::clone(&modified_for_dialog);
+            let set_flag = Rc::clone(&modified_for_dialog);
+            let general = SettingsPage::new("General")
+                .default_open(true)
+                .resettable(true)
+                .group(
+                    SettingsGroup::new().title("Basics").item(
+                        SettingsItem::new(
+                            "Enable Auto Updates",
+                            SettingsField::switch(
+                                move |_| get_flag.get(),
+                                move |val, _| set_flag.set(val),
+                            )
+                            .default_value(false),
+                        ),
+                    ),
+                );
+
+            dialog
+                .centered()
+                .width(px(820.0))
+                .p_0()
+                .gap_0()
+                .child(
+                    div().w_full().h(px(520.0)).child(
+                        SettingsLayout::new("modal-settings")
+                            .in_closable_dialog(true)
+                            .pages([general]),
+                    ),
+                )
+        });
+        let _ = window.draw(cx);
+    });
+
+    let Some(reset) = visual_cx.debug_bounds("reset") else {
+        panic!("expected reset button bounds in modified closable settings dialog");
+    };
+    let Some(close) = visual_cx.debug_bounds("orbit-dialog-close-1") else {
+        panic!("expected orbit-dialog-close-1 bounds");
+    };
+    assert!(
+        visual_cx
+            .debug_bounds("orbit-settings-page-header")
+            .is_some(),
+        "expected orbit-settings-page-header debug selector"
+    );
+
+    let y_delta = (f32::from(reset.center().y) - f32::from(close.center().y)).abs();
+    assert!(
+        y_delta <= 2.0,
+        "reset center Y ({}) should align with close center Y ({}) within 2px (delta={y_delta})",
+        f32::from(reset.center().y),
+        f32::from(close.center().y)
+    );
+    assert!(
+        f32::from(reset.right()) <= f32::from(close.left()) - 8.0,
+        "reset right ({}) must clear close left ({}) by at least 8px",
+        f32::from(reset.right()),
+        f32::from(close.left())
+    );
+}
